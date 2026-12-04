@@ -1,0 +1,13 @@
+{
+  "gate": "docs-index-sync",
+  "criteriaHash": "d034fb08178e5254",
+  "startedAt": "2026-12-04T02:26:33.110Z",
+  "finishedAt": "2026-12-04T02:26:33.128Z",
+  "exit": 0,
+  "pass": true,
+  "outputTail": [
+    "docs-index-sync: 检查 9 篇文档 × 2 处索引",
+    "PASS 全部文档均已同步两处索引"
+  ],
+  "runner": "scripts/dsh-gate.mjs"
+}

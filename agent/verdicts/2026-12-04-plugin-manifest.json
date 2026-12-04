@@ -1,0 +1,17 @@
+{
+  "gate": "plugin-manifest",
+  "criteriaHash": "436452aad5f01287",
+  "startedAt": "2026-12-03T17:23:29.057Z",
+  "finishedAt": "2026-12-03T17:23:29.084Z",
+  "exit": 0,
+  "pass": true,
+  "outputTail": [
+    "plugin-manifest: 检查 2 个 link: 插件（profile /home/mirror/.dsh/profiles/web）",
+    "  · dsh-bws@0.4.3: client 入口 ./client.js ✓",
+    "  · dsh-bws@0.4.3: bundle patch ./cordis.patch.yml ✓",
+    "  · dsh-governance@0.3.2: client 入口 ./client.js ✓",
+    "  · dsh-governance@0.3.2: bundle patch ./cordis.patch.yml ✓",
+    "PASS link: 插件的 client 入口与 bundle patch 声明均自洽"
+  ],
+  "runner": "scripts/dsh-gate.mjs"
+}

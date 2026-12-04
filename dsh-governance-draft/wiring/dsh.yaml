@@ -1,0 +1,32 @@
+host: dsh
+host_version: 0.2.2-rc.5
+protocol_dir: agent/            # 不变量（换宿主原样搬迁）
+verdict_dir: agent/verdicts/    # 不变量（进 git，重启不清）
+config_layer: cordis.patch.yml  # 用户补丁层，升级存活
+hooks:
+  inject:                       # 导向文本进上下文
+    impl: skill + agents-md
+    skill: ~/.dsh/skills/dsh-governance/SKILL.md
+    agents_line: <项目 AGENTS.md 的 1–2 行摘要>
+  memory:                       # 记忆容器
+    impl: mnemon
+    documents: mnemon_document_*            # 事实/档案层
+    runtime: mnemon_runtime_memory          # 注入层，默认不写
+    guard: idleReview.runtimeMemory=false   # 只降不升的结构开关
+    proposals: taskboard (backlog=未授权)    # 约束候选/提案队列
+    tombstones: docs/参考/故障与决策.md       # 教训层
+  deny:                         # 危险拒绝（同步）
+    impl: ctx.tools.guard
+    plugin: dsh-governance (阶段 2)
+    fallback_stage1: CLI 主闸门（无插件时人工跑）
+    rule: 无 verdict 文件即拒绝改全局/重启，并给出可完成路径
+  ask:                          # 人审
+    impl: tools/pre-execute -> ask
+    fallback: taskboard waitingForHuman
+  schedule:                     # 定时触发
+    impl: schedule_create
+    target: this_session
+    plugin_level: agent.followup()
+  audit_source:                 # 审计证据源
+    impl: ctx.sessionProjections
+    fallback: 重放 sessions/ 日志（CLI 脚本）

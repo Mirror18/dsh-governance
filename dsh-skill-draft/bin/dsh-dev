@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# dsh-dev —— 本机自写插件的一键迭代循环：测试 → 重装 link → 延时重启 → (可选)版本专属验收
+#
+# 用法：  dsh-dev ~/src/dsh-bws                              # 测试 → 重装 → 15s 后重启
+#         dsh-dev ~/src/dsh-bws --now                        # 终端里用，立即重启
+#         dsh-dev ~/src/dsh-bws --no-restart                 # 只测+重装，不重启（CI / 调试）
+#         dsh-dev ~/src/dsh-bws --verify '<判据命令>'        # 重启后跑版本专属验收，verdict 落盘
+#         dsh-dev ~/src/dsh-bws --no-restart --verify '<判据>'  # 不重启，直接对当前运行态跑判据
+#         DSH_DEV_DELAY=30 dsh-dev ~/src/dsh-bws             # 自定义延时秒数
+#
+# --verify 的判据必须「版本专属」：改动是否真生效，要看新代码才有的字段/行为
+# （例：dsh-bws 0.4.2 → status 出现 agentAllowed / lockedReason 才算 0.4.2 在跑）。
+# 判据里自己带认证（token/cookie）；结果写 ~/tmp/dsh-dev-verify-<pkg>.verdict。
+#
+# 契约：测试不过就绝不重装、绝不重启。重启后不验判据 = 不知道新代码真的在跑
+# （「盘上已新 ≠ 进程已新」，makai 分支 I-23 的教训，2026-12-02 搬运）。
+# manifest 预检不过也绝不重装、绝不重启（mirror I-36，2026-12-04：dsh-governance 声明了
+# dsh.client 却缺 exports["./client"]，装完让 dsh-web 进入每 5 秒重启循环；预检已前置拦截）。
+#
+# 调试环境变量：DSH_DEV_SKIP_REMOUNT=1 跳过重装；DSH_DEV_PRINT_RUNNER=1 只生成/打印 runner 不排程；
+#               DSH_DEV_SKIP_PREFLIGHT=1 跳过 manifest 预检（只在抢救已装坏的插件时用）。
+
+set -euo pipefail
+
+PLUGIN_DIR=""
+MODE=delayed   # delayed | now | none
+VERIFY_CMD=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --now)       MODE=now; shift ;;
+    --no-restart) MODE=none; shift ;;
+    --verify)
+      [[ -n "${2:-}" ]] || { echo "dsh-dev: --verify 需要一个命令参数" >&2; exit 2; }
+      VERIFY_CMD="$2"; shift 2 ;;
+    -*) echo "dsh-dev: 未知参数: $1" >&2; exit 2 ;;
+    *)  if [[ -z "$PLUGIN_DIR" ]]; then PLUGIN_DIR="$1"; shift
+        else echo "dsh-dev: 多余的位置参数: $1" >&2; exit 2; fi ;;
+  esac
+done
+DELAY="${DSH_DEV_DELAY:-15}"
+
+if [[ -z "$PLUGIN_DIR" ]]; then
+  echo "用法: dsh-dev <插件目录> [--now | --no-restart] [--verify '<判据命令>']" >&2
+  exit 2
+fi
+if [[ ! -d "$PLUGIN_DIR" ]]; then
+  echo "dsh-dev: 目录不存在: $PLUGIN_DIR" >&2
+  exit 2
+fi
+PLUGIN_DIR="$(cd "$PLUGIN_DIR" && pwd)"
+
+PKG_NAME="$(node -p "require('${PLUGIN_DIR}/package.json').name")" || {
+  echo "dsh-dev: 读不到 $PLUGIN_DIR/package.json" >&2
+  exit 2
+}
+PKG_VERSION="$(node -p "require('${PLUGIN_DIR}/package.json').version")"
+SAFE_NAME="$(printf '%s' "$PKG_NAME" | tr -c 'A-Za-z0-9._-' '-')"
+
+VERDICT="$HOME/tmp/dsh-dev-verify-${SAFE_NAME}.verdict"
+CMDFILE="$HOME/tmp/dsh-dev-verify-${SAFE_NAME}.cmd"
+RUNNER="$HOME/tmp/dsh-dev-verify-${SAFE_NAME}.sh"
+mkdir -p "$HOME/tmp"
+
+echo "==> [$PKG_NAME@$PKG_VERSION] 跑测试"
+if node -e "process.exit(require('${PLUGIN_DIR}/package.json').scripts?.test?0:1)"; then
+  ( cd "$PLUGIN_DIR" && npm test )
+else
+  echo "    没有 test 脚本，跳过（新插件应当先有测试）"
+fi
+
+# ---------- manifest 预检（mirror I-36，2026-12-04）----------
+# 宿主 @deepseek-ai/dsh-client-modules 的 resolveMeta() 看到 dsh.client.platform=web 却解析不到
+# exports["./client"]（string 或 {default:string}）就 throw，client-modules 是 required 插件，
+# 于是 startup failed 并进入每 5 秒重启循环——装之前拦下来，比事后救服务便宜得多。
+echo "==> manifest 预检"
+if [[ "${DSH_DEV_SKIP_PREFLIGHT:-0}" == "1" ]]; then
+  echo "    DSH_DEV_SKIP_PREFLIGHT=1，跳过（仅供抢救已装坏的插件时使用）"
+else
+node -e '
+const fs = require("node:fs"), path = require("node:path");
+const dir = process.argv[1];
+const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+const fail = (m) => { console.error("  ✗ " + m); process.exit(1); };
+const c = pkg.dsh && pkg.dsh.client;
+if (c && typeof c === "object" && c.platform === "web") {
+  const e = pkg.exports;
+  if (!e || typeof e !== "object") fail("声明 dsh.client.platform=web，但没有 exports 字段（宿主会 throw：declares dsh.client but exports no \"./client\" bundle）");
+  const v = e["./client"];
+  if (v === undefined) fail("exports 缺少 \"./client\"（宿主会 throw，client-modules 不激活，dsh-web 起不来）");
+  const rel = typeof v === "string" ? v : (v && typeof v.default === "string" ? v.default : undefined);
+  if (!rel) fail("exports[\"./client\"] 必须是字符串或 { default: string }");
+  if (!fs.existsSync(path.join(dir, rel))) fail("exports[\"./client\"] 指向 " + rel + "，文件不存在");
+  console.log("  · client 入口 " + rel + " ✓");
+}
+const bp = pkg.dsh && pkg.dsh.bundle && pkg.dsh.bundle.patch;
+if (typeof bp === "string" && !fs.existsSync(path.join(dir, bp))) fail("dsh.bundle.patch 指向 " + bp + "，文件不存在");
+if (typeof bp === "string") console.log("  · bundle patch " + bp + " ✓");
+' "$PLUGIN_DIR" || { echo "    预检不过：这些缺项会让 dsh-web 启动失败并进入重启循环，已中止（未重装、未重启）。"; exit 1; }
+fi
+
+if [[ "${DSH_DEV_SKIP_REMOUNT:-0}" == "1" ]]; then
+  echo "==> DSH_DEV_SKIP_REMOUNT=1，跳过重装"
+else
+  echo "==> 重装 link:$PLUGIN_DIR"
+  dsh plugin --profile web remove "$PKG_NAME" >/dev/null 2>&1 || true
+  dsh plugin --profile web add "link:$PLUGIN_DIR"
+fi
+
+# ---------- --verify 路径 ----------
+
+write_cmdfile() { printf '%s\n' "$VERIFY_CMD" > "$CMDFILE"; }
+
+# 同步跑判据（--no-restart --verify）：对当前运行态
+if [[ -n "$VERIFY_CMD" && "$MODE" == "none" ]]; then
+  write_cmdfile
+  echo "==> 不重启，对当前运行态跑判据"
+  if out=$(bash "$CMDFILE" 2>&1); then status=PASS; else status=FAIL; fi
+  {
+    echo "verdict: $status"
+    echo "time: $(date '+%F %T')"
+    echo "pkg: $PKG_NAME@$PKG_VERSION"
+    echo "cmd: $(cat "$CMDFILE")"
+    echo "--- output (tail 30) ---"
+    printf '%s\n' "$out" | tail -n 30
+  } > "$VERDICT"
+  echo "==> verdict: $status  →  $VERDICT"
+  [[ "$status" == "PASS" ]]
+  exit $?
+fi
+
+if [[ -n "$VERIFY_CMD" ]]; then
+  write_cmdfile
+  RUN_DELAY="$DELAY"
+  [[ "$MODE" == "now" ]] && RUN_DELAY=1
+  cat > "$RUNNER" <<RUNNER
+#!/usr/bin/env bash
+# 由 dsh-dev 生成：延时重启 → 等 3080 回来 → 跑版本专属判据 → verdict 落盘
+set -u
+sleep ${RUN_DELAY}
+systemctl --user restart dsh-web.service
+up=0
+for i in \$(seq 1 180); do
+  ss -ltn 2>/dev/null | grep -q '127.0.0.1:3080 ' && { up=1; break; }
+  sleep 1
+done
+if [[ "\$up" != 1 ]]; then
+  printf 'verdict: FAIL\ntime: %s\npkg: ${PKG_NAME}@${PKG_VERSION}\nreason: 重启后 180s 内 3080 未恢复，判据未执行\n' "\$(date '+%F %T')" > '${VERDICT}'
+  exit 1
+fi
+sleep 5   # boot 后的稳定窗
+if out=\$(bash '${CMDFILE}' 2>&1); then status=PASS; else status=FAIL; fi
+{
+  echo "verdict: \$status"
+  echo "time: \$(date '+%F %T')"
+  echo "pkg: ${PKG_NAME}@${PKG_VERSION}"
+  echo "cmd: \$(cat '${CMDFILE}')"
+  echo "--- output (tail 30) ---"
+  printf '%s\n' "\$out" | tail -n 30
+} > '${VERDICT}'
+RUNNER
+  if [[ "${DSH_DEV_PRINT_RUNNER:-0}" == "1" ]]; then
+    echo "==> DSH_DEV_PRINT_RUNNER=1，只打印不排程："
+    echo "--- $RUNNER ---"; cat "$RUNNER"
+    echo "--- $CMDFILE ---"; cat "$CMDFILE"
+    exit 0
+  fi
+  chmod 700 "$RUNNER"
+  echo "==> 延时 ${RUN_DELAY}s 重启，随后自动跑判据（systemd-run 脱离式，本回合安全）"
+  systemd-run --user --on-active="${RUN_DELAY}s" \
+    --unit="dsh-dev-verify-${SAFE_NAME}-$$" /bin/bash "$RUNNER" >/dev/null
+  echo "    verdict 将写到: $VERDICT"
+  echo "    稍后查看结果:  cat $VERDICT"
+  exit 0
+fi
+
+# ---------- 无 verify：原有行为 ----------
+
+if [[ "$MODE" == "none" ]]; then
+  echo "==> --no-restart，结束。host 侧改动尚未生效。"
+  exit 0
+fi
+
+if [[ "$MODE" == "now" ]]; then
+  echo "==> 立即重启 dsh-web"
+  systemctl --user restart dsh-web
+else
+  echo "==> 延时 ${DELAY}s 重启（会话/agent 环境安全：本回合不会被打断）"
+  systemd-run --user --on-active="${DELAY}s" --unit="dsh-web-restart-$$" \
+    /usr/bin/systemctl --user restart dsh-web.service
+  echo "    到点后生效；用 systemctl --user status dsh-web 确认。"
+  exit 0
+fi
+
+sleep 2
+if systemctl --user is-active --quiet dsh-web; then
+  echo "==> 已生效。刷新 http://127.0.0.1:3080"
+else
+  echo "dsh-dev: dsh-web 没能起来，看日志:" >&2
+  echo "    journalctl --user -u dsh-web -n 50 --no-pager" >&2
+  exit 1
+fi

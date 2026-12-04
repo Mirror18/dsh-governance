@@ -1,0 +1,25 @@
+host: pi
+host_version: 1.4.0            # @earendil-works/pi-coding-agent
+protocol_dir: agent/            # 不变量（换宿主原样搬迁）
+verdict_dir: agent/verdicts/    # 不变量
+config_layer: <pi config>       # pi 配置文件
+hooks:
+  inject:
+    impl: instructions-file + skill-equivalent
+    path: <pi instructions>/governance.md
+  memory:
+    impl: plain-files
+    documents: agent/ 协议 + git       # 无 mnemon，用文件 + 版本历史
+    runtime: <pi instructions>（人批才写）
+    guard: 无自动写注入层（文件审计代替开关）
+    proposals: git branch / markdown backlog
+    tombstones: agent/eval/FAILURE-TAXONOMY.md + 教训层文件
+  deny:
+    impl: git pre-commit hook + CLI 主闸门
+    rule: 无 verdict 即挡提交/危险命令
+  ask:
+    impl: CLI 交互确认
+  schedule:
+    impl: cron
+  audit_source:
+    impl: 重放会话日志（CLI 脚本）

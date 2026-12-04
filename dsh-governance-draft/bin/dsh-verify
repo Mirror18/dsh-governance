@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# 治理环：重放 verdict（薄包装）
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=_repo.sh
+source "$HERE/_repo.sh"
+exec node "$GOV_REPO/scripts/dsh-verify.mjs" "$@"
