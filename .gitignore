@@ -1,2 +1,40 @@
+# 嵌套的第三方克隆：本地排障用，不进入本仓库
+reference/dsh-ui-usage-billing/
+
+# 历史导出包（11-04 的 dsh-extract 打包，仅留本地）
+dist/
+*.tar.gz
+
+# 运行期与本地环境产物
 node_modules/
+.DS_Store
 *.log
+.env
+.credentials*
+*.tmp*
+__pycache__/
+*.pyc
+
+# npm 探针缓存与临时产物（11-22 曾误入库 17 个 index 文件）
+.npm-cache/
+.npm-cache2/
+.playwright-mcp/
+.lsp-probe/
+
+# profile 改动前的本地备份（含机器路径，只留本地）
+.backup-profile-*/
+
+# 逆向调研临时区（含第三方克隆与实测抓包，体积大、含本机环境细节）
+.research/
+
+# planning-with-files 插件的本地产物（任务计划/进度，机器相关，不入库）
+.planning/
+
+# taskboard 任务执行隔离 worktree 目录
+.dsh-worktrees/
+
+# 本地运行与临时目录
+.dsh/
+tmp/
+agent/verdicts/*.json
+agent/gate-approvals.json

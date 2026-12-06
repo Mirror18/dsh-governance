@@ -1,101 +1,122 @@
 # dsh-governance
 
-治理环（governance loop）的一体化仓库：**插件**（DSH 结构强制层）+ **内核**（host-agnostic 治理协议与五命令）+ **知识库**（`docs/`）。
+> DeepSeek Harness (DSH) 工作流方案管理器与整体架构看板插件。
+> 官方定位：整合全平台插件、提供整体架构看板、实现跨工作区方案管理与交付前验证闭环。
 
-> 知识库与协议内核自 [Mirror18/dsh-private](https://github.com/Mirror18/dsh-private) 迁入（`local` 分支 `db7d7d5`、`work` 分支 `3ee5f00`，2026-12-04 快照），逐篇来源映射与改写说明见 [docs/README.md](docs/README.md)。
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Node: >=24.9.0](https://img.shields.io/badge/node-%3E%3D24.9.0-brightgreen.svg)](package.json)
+[![DSH: >=0.2.2-rc.5](https://img.shields.io/badge/dsh-%3E%3D0.2.2--rc.5-orange.svg)](package.json)
 
-## 仓库结构
+---
+
+## 1. 核心特性与架构设计
+
+### 1.1 双层分工体系（共享设施 vs 项目方案）
+- **共享设施层（平台级只读）**：记忆体 (`mnemon`)、Wiki 规则约定、验证 CLI (`dsh-gate`)、任务看板 (`dsh-taskboard`)、联网检索等为平台共享能力，全局只读体检，不可在单区内随意关闭。
+- **项目自定义层（工作区自主）**：每个工作区仅自主声明两件事：
+  1. **文档搭建方法**：声明 `docs.method`（`diataxis` / `kcs` / `story-bible` / `code-as-truth` / `sop` / `freeform`）与文档入口 `entry`。
+  2. **本区验证判据**：通过 `VERIFY.md` 声明本区专属闸门脚本。判据是本区的，跑判据的 CLI 是共享的。
+
+### 1.2 三层方案合并机制
+配置合并遵循 **全局默认 ← 预设模板 ← 项目声明** 逐层覆盖：
+- 全局默认：`~/.dsh/dsh-governance/schemes/default.json`
+- 预设模板：`~/.dsh/dsh-governance/schemes/presets/<name>.json`
+- 项目配置：`<工作区>/agent/workflow.json`
+
+### 1.3 整体架构看板与生命周期锁定
+- **未锁定区**：支持首次搭建选择预设（如 Diátaxis、KCS、代码即真相）。
+- **运行锁定**：工作区执行过首次会话或骨架已建立后自动锁定，防止破坏已有结构，后续通过 Taskboard 派发整理任务推进。
+- **指纹体检**：自动扫描目录结构与特征文件，给出方法识别与匹配建议（mismatch 预警）。
+
+### 1.4 交付前验证闭环与安全防护
+- **tools/pre-execute 钩子**：拦截交付动作（`git commit/push`、`taskboard_move` 至 `in_review`）与高危命令，未跑闸或无近期合格 verdict 时自动升级为人审 (`ask`)。
+- **严格安全围栏**：阻断跨站请求（CSRF/Origin/Host 校验）、禁止遍历与符号链接逃逸、阻断在生产中直接执行自签批准。
+
+### 1.5 工作流插件缝合蓝图与生态诊断 (Stitch Ecosystem Blueprint)
+- **生态胶水定位**：记录全平台如何将 5 大核心插件（长期记忆 `mnemon`、任务协作 `taskboard`、验证裁判 `dsh-gate`、流式交互 `streamfold`、凭证金库 `dsh-bws`）缝合成统一自洽的工作流体系。
+- **痛点、配置与补丁全景**：详尽展示每款插件解决什么需求（Why）、关键配置项与调优带来的业务效果（Effect）、针对上游 defect 的定制补丁（Patches）。
+- **一键配置对齐与代码片段生成**：通过 `stitch-diagnose` 与 `stitch-snippet` 接口快速体检当前环境配置漂移，一键获取经过自验的 YAML/JSON 配置片段。
+
+---
+
+## 2. 工程目录结构
 
 ```
-dsh-governance/
-├── index.js                  # 插件入口（0.3.3，ask 钩子 + 延迟挂载路由）
-├── client.js                 # 面板 client
-├── lib/                      # config / parse / policy / route
-├── locale/                   # i18n
-├── test/                     # node:test，75 项
-├── cordis.patch.yml          # 插件 profile patch（默认关闭）
-├── package.json              # npm files 白名单；exports["./client"]
-├── agent/                    # 内核：host-agnostic 治理协议
-│   ├── CONSTITUTION.md       # 宪法：约束层主表（C-n）+ 相位 + 当前事项
-│   ├── STATE.md              # 状态锚点：当前相位 / 门 / 事项
-│   ├── LEDGER.md             # 记忆配额账本：D-1 ～ D-13 持久决策
-│   ├── gates/                # 判据脚本（docs-index-sync / plugin-manifest）
-│   ├── verdicts/             # 验收 verdict（JSON，互斥收尾闸门证据）
-│   └── eval/FAILURE-TAXONOMY.md   # 失败归因表：I-n 主键判据
-├── scripts/                  # 内核：五命令（dsh-gate / dsh-verify / dsh-audit / dsh-retire / dsh-report + dsh-close 串联）
-├── dsh-governance-draft/     # skill 源稿（SKILL.md / bin×7 / wiring / 规范.md）
-├── dsh-skill-draft/          # 插件开发 skill 源稿（dsh-plugin-dev）
-├── docs/                     # 知识库（解释 / 操作指南 / 参考）
-└── CHANGELOG.md              # 插件版本史
+.
+├── index.js             # 插件运行时入口（Cordis 插件机制、pre-execute 钩子挂载）
+├── client.js            # 前端 Web 设置面板（注入 DSH 设置中心 slots）
+├── package.json         # 插件配置与导出声明
+├── icon.svg             # 插件图标
+├── lib/                 # 核心模块
+│   ├── architecture.js  # 工作区架构识别、状态判定与首次搭建
+│   ├── fingerprint.js   # 目录特征指纹提取（Diataxis/KCS/StoryBible 等）
+│   ├── global-arch.js   # 全局架构层配置读写与校验
+│   ├── policy.js        # 安全策略判定（高危命令与全局配置拦截）
+│   ├── runner.mjs       # dsh-gate 子进程安全执行器
+│   ├── scheme.mjs       # 方案三层合并算法与文件读写
+│   └── verdicts.js      # 交付动作判决与 verdict 时间戳有效性校验
+├── test/                # 测试套件（Node.js 原生测试，覆盖 227+ 项用例）
+├── scripts/             # 工程与治理脚本（dsh-gate, dsh-verify, dsh-audit 等）
+└── docs/                # Diátaxis 知识库
 ```
 
-## 一、插件：结构强制层
+---
 
-治理环的**结构强制层**：把「高危操作该让人先看一眼」这件事做成 DeepSeek Harness 插件的一部分。
+## 3. 开发、测试与自验
 
-### 它做什么
-
-在 `tools/pre-execute` 钩子上，对命中高危模式的工具调用返回 `{ kind: 'ask' }`，把决定权交回给你（宿主 approval 层会弹确认）。可在 **设置 → 内置插件 → 治理环** 面板里实时开关。
-
-### 它**不**做什么（重要）
-
-- **不做自动拒绝**（不注册 `ctx.tools.guard()`）：插件拿不到宿主真实 argv（`exec` 只有 `{name, arguments}`），文本匹配必可被 `sudo` / `bash -c` / 编码绕过。自动拒绝会给出「已拦截」的错觉。
-- **不做 verdict 放行**：verdict 文件无签名，能写文件就能伪造。
-- 只做「提醒层」：漏匹配 = 不多问（等价没装插件）；人批准即解决路径，语义诚实。
-
-### 提醒哪些操作
-
-- 改全局配置（`cordis.patch.yml`，含 shell 重定向/`sed -i`/`cp`/`mv`/`rm`/`ln`/`install` 等）
-- 重启/停止 systemd 服务
-- 全局安装/卸载 npm 包（`-g` / `--global`）
-- 收尾提交时缺项（仅当 `closingState` 配置了收尾三件状态）
-
-### 开关与状态
-
-- 默认关闭。开关持久化在 `$DSH_HOME/dsh-governance/state.json`（0600），**优先级高于** `cordis.patch.yml` 的 `askEnabled` 默认值；面板点开关即时生效，不用重启。
-- 路由用 `ctx.inject(['webServer'], cb)` **延迟挂载**：插件 `apply` 早于宿主 `provide('webServer')`，一次性探测必然为空（0.3.3 修的 I‑37）。
-- 面板接口：`GET /dsh-governance` 读状态；`POST` `{action:'set', askEnabled:<boolean>}` 改开关。
-  **路由刻意不挂在 `/api` 下**：宿主对 `/api` 有 prefix 鉴权（`dsh-client-connection` 的 `admit`），
-  而 exact 路由优先于该层，挂进去等于绕过它。自防三道门：peer 回环 socket、Host 头回环
-  （防 DNS rebinding）、POST 必须明确同源 Origin + `application/json`。
-
-### 已知局限
-
-文本层固有边界：未定义变量当动词、多轮嵌套变量、子 shell 里 `cd` 后改相对路径、自定义脚本体内的行为——这些情况可能漏问（不多问）。这不是安全边界，正常审批流程仍然有效。
-
-（0.3.1 已补：命令替换 `$(...)`/反引号/进程替换/`find -exec`/`xargs` 内层命令、`sudo git` 等包装形式。）
-
-## 二、内核：host-agnostic 治理协议
-
-`agent/` 协议与 `scripts/` 五命令不依赖任何宿主，换机器/换宿主时原样搬迁（换宿主只改 `dsh-governance-draft/wiring/`）。日常用法（在仓根执行）：
-
+### 3.1 运行单元测试
+本项目零外部依赖，使用 Node.js 24 原生测试框架：
 ```bash
-node scripts/dsh-gate.mjs docs-index-sync   # 单闸门：0 过 / 1 硬失败 / 2 需人
-node scripts/dsh-verify.mjs                 # 收尾闸门（verdict 互斥）
-node scripts/dsh-audit.mjs                  # 审计：活引用 / 相位越界 / 记忆配额
-node scripts/dsh-retire.mjs                 # 退役五步闸门（方向退役）
-node scripts/dsh-report.mjs                 # 状态报告
-node scripts/dsh-close.mjs                  # 串联：audit → gate → verify → report
+npm test
 ```
+必须保证 **227+ 项测试 100% 全部通过（0 失败）**。
 
-- 仓根定位：`dsh-governance-draft/bin/_repo.sh` 先找 `DSH_GOV_REPO`，再凭 `agent/CONSTITUTION.md` + `scripts/dsh-gate.mjs` 特征向上探测。
-- 纪律详见 skill：`dsh-governance-draft/`（源稿，与 live `~/.dsh/skills/dsh-governance/` 逐字同步；换机安装：把 `SKILL.md`、`bin/`、`wiring/` 复制为 `~/.dsh/skills/dsh-governance/`，`规范.md` 留作设计稿）。
-- 协议装件清单与维护规程：[docs/操作指南/治理环-实施与开发记录-2026-12-03.md](docs/操作指南/治理环-实施与开发记录-2026-12-03.md)。
-- 插件的开发决策史：[agent/LEDGER.md](agent/LEDGER.md) D-8 ～ D-13（0.2.0 仅 ask → 0.3.3 延迟注入），版本沿革见 [CHANGELOG.md](CHANGELOG.md)。
-
-## 三、知识库（docs/）
-
-按 Diátaxis 分三层，入口与阅读路径见 [docs/README.md](docs/README.md)：
-
-- [docs/解释/](docs/解释/README.md) — 为什么这么设计：[DSH治理环-约束编排与进化的扩展层实现-2026-12-03.md](docs/解释/DSH治理环-约束编排与进化的扩展层实现-2026-12-03.md)、[记忆生命周期与方向退役-2026-12-03.md](docs/解释/记忆生命周期与方向退役-2026-12-03.md)
-- [docs/操作指南/](docs/操作指南/README.md) — 可照做的 SOP：[治理环工作流.md](docs/操作指南/治理环工作流.md)、[自写插件开发工作流.md](docs/操作指南/自写插件开发工作流.md)、[治理环-实施与开发记录-2026-12-03.md](docs/操作指南/治理环-实施与开发记录-2026-12-03.md)、[升级后兼容复核.md](docs/操作指南/升级后兼容复核.md)
-- [docs/参考/](docs/参考/README.md) — 事实账本：[故障与决策.md](docs/参考/故障与决策.md)、[记忆实现对比-2026-12-03.md](docs/参考/记忆实现对比-2026-12-03.md)、[事件簿.md](docs/参考/事件簿.md)
-
-新文档必须同时登记进本层 README 与根 README，由 `agent/gates/docs-index-sync.mjs` 强制。
-
-## 测试与闸门
-
+### 3.2 运行工程自验闸门
 ```bash
-npm test                                  # node:test，75 项
-node scripts/dsh-gate.mjs docs-index-sync # 知识库索引同步闸门
+node agent/gates/docs-index-sync.mjs    # 检查全仓文档与 README 索引同步
+node agent/gates/plugin-manifest.mjs    # 检查插件 manifest 与导出规范
+dsh-gate audit                         # 审计工作区交付与 verdict 合规性
 ```
+
+---
+
+## 4. 文档知识库索引
+
+本工程文档遵循 Diátaxis 架构规范，完整收录于 `docs/` 目录：
+
+### 4.1 教程（Tutorial）
+- [docs/教程/DSH治理插件开发入门与实战-2026-12-07.md](docs/教程/DSH治理插件开发入门与实战-2026-12-07.md)：从零入门插件架构、生命周期、本地开发与验证闭环。
+
+### 4.2 解释（Explanation）
+- [docs/解释/工作流插件体系搭建与生态缝合蓝图-2026-12-07.md](docs/解释/工作流插件体系搭建与生态缝合蓝图-2026-12-07.md)
+- [docs/解释/记忆系统治理与跨工作区任务协同深度融合-2026-12-07.md](docs/解释/记忆系统治理与跨工作区任务协同深度融合-2026-12-07.md)
+- [docs/解释/工作流方案管理器-不是验证门禁-2026-12-06.md](docs/解释/工作流方案管理器-不是验证门禁-2026-12-06.md)
+- [docs/解释/全局架构层与插件联动-2026-12-06.md](docs/解释/全局架构层与插件联动-2026-12-06.md)
+- [docs/解释/一个插件还是两个-验证闭环并入治理环-2026-12-06.md](docs/解释/一个插件还是两个-验证闭环并入治理环-2026-12-06.md)
+- [docs/解释/文档搭建规范-按知识库方法选型-2026-12-06.md](docs/解释/文档搭建规范-按知识库方法选型-2026-12-06.md)
+- [docs/解释/工作流总览-四层不是四个方向-2026-12-05.md](docs/解释/工作流总览-四层不是四个方向-2026-12-05.md)
+- [docs/解释/多工作区分区方案-五类区域与可回滚注入-2026-12-05.md](docs/解释/多工作区分区方案-五类区域与可回滚注入-2026-12-05.md)
+- [docs/解释/DSH治理环-约束编排与进化的扩展层实现-2026-12-03.md](docs/解释/DSH治理环-约束编排与进化的扩展层实现-2026-12-03.md)
+- [docs/解释/记忆生命周期与方向退役-2026-12-03.md](docs/解释/记忆生命周期与方向退役-2026-12-03.md)
+- [docs/解释/工作流Wiki地图与生长规则-2026-12-06.md](docs/解释/工作流Wiki地图与生长规则-2026-12-06.md)
+- [docs/解释/多agent协作-边界与落地.md](docs/解释/多agent协作-边界与落地.md)
+
+### 4.3 参考（Reference）
+- [docs/参考/故障与决策.md](docs/参考/故障与决策.md)
+- [docs/参考/插件能力矩阵-能力点配置与区域适配-2026-12-05.md](docs/参考/插件能力矩阵-能力点配置与区域适配-2026-12-05.md)
+- [docs/参考/五区验证与记忆登记总表-2026-12-06.md](docs/参考/五区验证与记忆登记总表-2026-12-06.md)
+- [docs/参考/插件体检实况-2026-12-05.md](docs/参考/插件体检实况-2026-12-05.md)
+- [docs/参考/多根工作区插件-2026-12-04.md](docs/参考/多根工作区插件-2026-12-04.md)
+- [docs/参考/LLM-Wiki与可生长记忆体-方案调研-2026-12-05.md](docs/参考/LLM-Wiki与可生长记忆体-方案调研-2026-12-05.md)
+
+### 4.4 操作指南（How-to）
+- [docs/操作指南/从零初始化工作流插件体系与配置对齐.md](docs/操作指南/从零初始化工作流插件体系与配置对齐.md)
+- [docs/操作指南/记忆中枢一键热身与跨工作区任务协同操作指南.md](docs/操作指南/记忆中枢一键热身与跨工作区任务协同操作指南.md)
+- [docs/操作指南/自写插件开发工作流.md](docs/操作指南/自写插件开发工作流.md)
+- [docs/操作指南/重装治理插件并验收-含验证闭环-2026-12-06.md](docs/操作指南/重装治理插件并验收-含验证闭环-2026-12-06.md)
+- [docs/操作指南/从零搭工作流-插件配置蓝图-2026-12-05.md](docs/操作指南/从零搭工作流-插件配置蓝图-2026-12-05.md)
+- [docs/操作指南/全项目验证闭环-全局约定CLI与事后审计-2026-12-06.md](docs/操作指南/全项目验证闭环-全局约定CLI与事后审计-2026-12-06.md)
+- [docs/操作指南/验证闭环-计划闸与记忆回流-2026-12-06.md](docs/操作指南/验证闭环-计划闸与记忆回流-2026-12-06.md)
+- [docs/操作指南/治理环工作流.md](docs/操作指南/治理环工作流.md)
+- [docs/操作指南/治理环-实施与开发记录-2026-12-03.md](docs/操作指南/治理环-实施与开发记录-2026-12-03.md)
+- [docs/操作指南/我现在有什么-产物清单与下一步决策-2026-12-05.md](docs/操作指南/我现在有什么-产物清单与下一步决策-2026-12-05.md)

@@ -34,14 +34,25 @@ function walk(p) {
 }
 const files = surfaces.flatMap((p) => (p.endsWith(".md") ? (existsSync(join(root, p)) ? [[p, readFileSync(join(root, p), "utf8")]] : []) : walk(p)));
 const hits = [];
+const exempted = [];
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// 语义豁免：行内 retire-exempt:<关键词> 标记 = 该行是历史叙述/决策记录/墓碑，
+// 不是活约束。仿 compat-audit 的「逐件核实后修判据、不删事实」处置，避免
+// 退役仪式被迫删除自己的来龙去脉（详见 I‑39）。
+const exemptRe = new RegExp(`retire-exempt:[^>\\n]*${escapeRe(keyword)}`);
 for (const [rel, text] of files) {
   text.split("\n").forEach((line, i) => {
-    if (line.includes(keyword)) hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
+    if (!line.includes(keyword)) return;
+    if (exemptRe.test(line)) {
+      exempted.push(`${rel}:${i + 1}`);
+      return;
+    }
+    hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
   });
 }
 
 console.log(`dsh-retire <${keyword}>:`);
-console.log(`  ① 清点: ${hits.length} 处活引用（${files.length} 个文件）`);
+console.log(`  ① 清点: ${hits.length} 处活引用（${files.length} 个文件）；豁免 ${exempted.length} 处（retire-exempt 标记）`);
 if (hits.length) for (const h of hits.slice(0, 40)) console.log(`    ${h}`);
 console.log("  ② 分流: 注入层逐行删死方向行；细节降档到 docs/存档/（带失效标记）；仓库文档按时效轴挪位");
 console.log("  ③ 写墓碑: 套模板写进 docs/参考/故障与决策.md 新 I-xx（只进教训层，不进现行层）");

@@ -1,32 +1,75 @@
 /**
- * dsh-governance — 治理环结构强制层（阶段 2 MVP）。
+ * dsh-governance — 项目整体架构看板 + 结构强制层（0.11.0）。
  *
- * 只做一件事：`tools/pre-execute` 返回 `ask`（升级人审）。
- * 明确不做：自动拒绝（guard）、verdict 放行、导向注入、审计投影。
+ * `tools/pre-execute` 返回 `ask`（升级人审）：①高危命令/写全局配置的确定性兜底；
+ * ②验证闭环（lib/verdicts.js：交付前无 VERIFY.md 或无近期合格 verdict 时 ask）。
+ * 明确不做：自动拒绝、导向注入、审计投影。
  *
- * 为什么只有 ask：插件拿不到宿主真实 argv（exec 只有 {name, arguments}），
- * 文本匹配必可被 sudo/bash -c/编码等绕过；自动拒绝 + verdict 放行会给出
- * 「已拦截」错觉且 verdict 可自签，比不开更危险。仅 ask 时漏匹配 = 不多问
- * （等价没装插件），人审批准即解决路径，语义诚实。
+ * 人审开关只有宿主 `approval/policy=ask|never` 一个（0.11.0 起）：删掉了插件自己
+ * 的 askEnabled 持久化开关与面板 toggle，以及死代码「收尾三件」。evaluateAsk 的
+ * `enabled` 恒为 true —— 宿主 policy=never 时由宿主审批层把 ask 降级为 deny，
+ * 插件不再决定「要不要问」，只负责「什么情形值得问」。
  *
- * 红线：waterfall 不拥有决策，必须 return next()；ask 只是「升级人审」，
- * 最终由 approval 层裁决（approval=never 时宿主会降级为 deny）。
- *
- * 开关：默认 false。启动时以 cordis config 的 askEnabled 为默认值，若状态文件
- * 存在则以其为准；人可在 设置 → 内置插件 → 治理环 面板里实时切换。
+ * 红线：waterfall 不拥有决策，必须 return next()；ask 只是「升级人审」。
  *
  * 单实例不变量（安全评审 H4）：热重载时宿主可能「先 apply 新实例、后 dispose 旧实例」，
  * 若用布尔锁直接 return，新实例不注册、旧实例随后被拆 → 钩子消失（fail-open）。
- * 这里改为：新 apply 先拆除任何既存实例，再注册；注册失败时清理半成品并复位，
- * 绝不留下「已置位但没钩子」的状态。
+ * 这里改为：新 apply 先拆除任何既存实例，再注册；注册失败时清理半成品并复位。
  */
 import { evaluateAsk } from './lib/policy.js'
-import { readAskEnabled, writeAskEnabled } from './lib/config.js'
 import { makeGovernanceRoute } from './lib/route.js'
+import { ACTIONS, resolveCliPath, runCli } from './lib/runner.mjs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { readGates } from './lib/verify-md.mjs'
+import { pendingApprovals, readApprovals } from './lib/cli-status.mjs'
+import { DOC_METHODS, DEFAULT_GATES, checkDocs, checkShared, readPresets, readProjectScheme, resolveScheme, writeProjectScheme } from './lib/scheme.mjs'
+import { architectureState, scaffoldEntry, validateNewWorkspacePath } from './lib/architecture.js'
+import { pluginBoard } from './lib/plugins.js'
+import { buildReorgTask, canApplyArchitecture, canDispatch } from './lib/arch-board.js'
+import { readGlobalArch, writeGlobalArch, archDisplayPath } from './lib/global-arch.js'
+import { fingerprint } from './lib/fingerprint.js'
+import { injectionBoard } from './lib/injections.js'
+import { auditStitchStatus } from './lib/services/stitch-blueprint.js'
+import { diagnosePluginAlignment, generateAlignmentPatchSnippet } from './lib/services/stitch-sync.js'
+import {
+  getPipelineStatus,
+  autoReflowFailure,
+  matchTaskGates,
+  generateFullStitchConfig,
+} from './lib/services/synergy-hub.js'
+import { getWorkspaceMemoryStatus, warmupWorkspaceMemory } from './lib/services/memory-governor.js'
+import { prepareCrossWorkspaceTaskEnvelope } from './lib/services/cross-task-dispatcher.js'
 
 export const name = 'dsh-governance'
 
-const VERSION = '0.3.3'
+const VERSION = '0.11.1'
+
+/**
+ * 面板数据源：本区闸门清单 + 待审 hash + 已批准记录。
+ * 抽成独立导出函数是为了能被接口层测试直接调用——
+ * 2026-12-06 踩过「单元测试全绿但面板空」：`readGates` 解构自错模块，
+ * 只有对这条函数本身断言才抓得到。
+ * @param {{ root: string, cli?: string }} opts
+ */
+export async function buildGateInfo ({ root, cli }) {
+  try {
+    // nullIfAbsent：本区没有 VERIFY.md 时返回 null，面板要显示成「尚未初始化」而不是报错。
+    const gates = readGates(root, { nullIfAbsent: true })
+    return {
+      ok: true,
+      root,
+      cli,
+      initialized: gates !== null,
+      gates: gates === null ? [] : Object.keys(gates),
+      pending: pendingApprovals(root),
+      approved: Object.fromEntries(Object.entries(readApprovals(root)).map(([k, v]) => [k, v?.hash ?? null])),
+    }
+  } catch (error) {
+    return { ok: false, root, message: String(error?.message ?? error) }
+  }
+}
 
 /** 当前活跃实例；热重载时用于先拆旧再装新，保证单钩子。 */
 let active = null
@@ -38,34 +81,213 @@ export function apply (ctx, config = {}) {
     active = null
   }
 
-  const configDefault = config.askEnabled === true
-  const closingStatus = config.closingState && typeof config.closingState === 'object' ? config.closingState : {}
-  const stateOpts = typeof config.stateDir === 'string' && config.stateDir !== ''
-    ? { stateDir: config.stateDir }
-    : { env: process.env }
+  // 0.11.0：删掉插件自己的 askEnabled 开关与状态文件持久化。人审是否生效完全由宿主
+  // `approval/policy` 决定（policy=never 时宿主审批层把 ask 降级为 deny）。这里恒开，
+  // 插件只判断「什么情形值得问」，不再有「要不要问」的第二套开关。
+  const enabled = true
+  const stateLoaded = true
+  // 路由侧验证闭环动作的工作区根 —— 安全评审 H1 修正：显式配置 gateRoot 才作为固定根；
+  // 否则不给根，runGate 一律拒绝（exit 2），绝不退回 process.cwd()。
+  const gateRoot = typeof config.gateRoot === 'string' && config.gateRoot !== ''
+    ? config.gateRoot
+    : null
 
-  // 状态文件优先（人在面板里改过），否则用 cordis config 的默认值。
-  // 启动时异步读一次；读不到就保持默认，不阻塞 apply。
-  let enabled = configDefault
-  let stateLoaded = false
-  readAskEnabled(stateOpts)
-    .then((persisted) => {
-      if (typeof persisted === 'boolean') enabled = persisted
-      stateLoaded = true
-      console.log(`[dsh-governance] askEnabled=${enabled}${typeof persisted === 'boolean' ? '（来自状态文件）' : '（来自配置默认值）'}`)
-    })
-    .catch(() => { stateLoaded = true })
+  // 路由调用 runGate(action, args) 时不带 cwd（HTTP 层拿不到「哪个会话发的」）。
+  // 安全评审 H1 要求：绝不能因此退回某个全局目录去跑脚本 —— 显式选了会话才给根。
+  // 面板接线前，路由侧 gate 动作一律 exit 2 并提示用会话工具；暂不开放「跑脚本」这条路。
+  /**
+   * 本次调用实际**落在哪个工作区**（安全评审 H2）。
+   *
+   * `exec.agent.session.header.cwd` 是会话**创建时**冻结的元数据，`working_directory` 工具
+   * 或会话中途 cd 之后就不代表当前目录了。宿主真正的活投影是 `workingDirectory` 服务
+   * （`get(session)` 同步读、`ensure(agent)` 异步解析）。若仍按 header.cwd 判定，就会出现
+   * 「在已验证的 A 区里把交付动作执行到未验证的 B 区，却被判成 A 区合格」——静默放行。
+   *
+   * 口径（与宿主 `dsh-tool-bash` 一致）：
+   *  1. 会话根 = `workingDirectory.get(session)` → 回落 `header.cwd`；
+   *  2. 若这次调用自带 `workdir`，绝对路径直接用它；相对路径按宿主同口径拼到会话根上。
+   * 拿不到就返回 undefined（调用方据此跳过判定，宁可漏问不误伤）。
+   */
+  const resolveExecCwd = (exec) => {
+    let cwd
+    const session = exec?.agent?.session
+    // 宿主 ctx 是 Proxy：**未在 inject 里声明**的服务读一次就抛
+    // `cannot get property "workingDirectory" without inject`（cordis/lib/index.js:1257）。
+    // 本插件不声明 inject（声明了会把 apply 推迟到服务就绪，还可能拿不到），
+    // 所以必须走 ctx.reflect.get(name, false) —— 不要求 inject 的读取路径，
+    // 与上面探测 webServer 同一姿势。直接读 ctx.workingDirectory 只会抛，
+    // 抛了再 catch 回落 header.cwd，等于 H2 的修复在生产里根本不存在（2026-12-06 实测：
+    // 普通对象 ctx 的测试全绿，换成会抛的 Proxy 立刻红）。
+    const service = (() => {
+      try {
+        const probe = ctx.reflect?.get?.('workingDirectory', false)
+        if (probe && typeof probe.get === 'function') return probe
+      } catch {}
+      try {
+        const direct = ctx.workingDirectory
+        if (direct && typeof direct.get === 'function') return direct
+      } catch {}
+      return null
+    })()
+    try {
+      const live = service && session ? service.get(session) : undefined
+      if (typeof live === 'string' && live !== '') cwd = live
+    } catch { /* 投影不可用就回落元数据 */ }
+    if (typeof cwd !== 'string' || cwd === '') {
+      const meta = exec?.agent?.session?.header?.cwd
+      if (typeof meta === 'string' && meta !== '') cwd = meta
+    }
+    if (typeof cwd !== 'string' || cwd === '') return undefined
+
+    const workdir = exec?.arguments?.workdir
+    if (typeof workdir === 'string' && workdir !== '') {
+      if (isAbsolute(workdir)) return workdir
+      // 与宿主 `resolveWorkdir(modelWorkdir, sessionCwd)` 同口径：非绝对路径拼到会话根。
+      return join(cwd, workdir)
+    }
+
+    // 安全评审 H3（2026-12-06）：`git -C <dir> commit` 把操作目录换掉，但会话 cwd 没变。
+    // 只用会话根判定，会拿已验证区的 verdict 给未验证区的提交放行。
+    // 命令里显式给出的目录优先，取第一个能解析成目录的 `-C <dir>` / `--git-dir`。
+    const cmd = exec?.arguments?.command
+    if (typeof cmd === 'string') {
+      const target = gitDashC(cmd, cwd)
+      if (target) return target
+    }
+    return cwd
+  }
+
+  /**
+   * 从 shell 命令里取 `git -C <dir>` 的目标目录（安全评审 H3）。
+   *
+   * 只处理最常见的两种写法：`git -C <dir>` 与 `git -c k=v -C <dir>`（`-c` 只吃 k=v）；
+   * 取不到、或目录不存在，返回 null（调用方回落会话根）。
+   * 刻意不解析引号与变量展开：**误解析只会让判定根变严格或不判定，绝不放松**。
+   */
+  const gitDashC = (command, base) => {
+    const m = command.match(/(?:^|[\s;&|(])git\s+((?:-[cC]\s+\S+\s+)*)/)
+    if (!m) return null
+    const flags = m[1] || ''
+    const dirMatch = flags.match(/(?:^|\s)-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/)
+    if (!dirMatch) return null
+    const raw = dirMatch[1] || dirMatch[2] || dirMatch[3]
+    if (typeof raw !== 'string' || raw === '') return null
+    const abs = isAbsolute(raw) ? raw : join(base, raw)
+    try {
+      return statSync(abs).isDirectory() ? abs : null
+    } catch {
+      return null
+    }
+  }
 
   const onPreExecute = async (exec, next) => {
+    const root = resolveExecCwd(exec)
+    // 方案层：本区在 agent/workflow.json（或全局默认 / 预设）里**声明**了哪些能力。
+    // 声明里 verification=off 的区，交付动作就不再追问验证（声明即契约）；
+    // 没声明（verification 缺省 enabled:false）同样不问——漏问只等于没装插件。
+    // 解析失败一律回落「跟随总开关」，宁可多问一次，不因方案文件坏掉就静默放行。
+    // 2026-12-06 纠偏：验证闭环**不再**按区开关。共享层（记忆体/Wiki/CLI/看板）是全项目共用的一份，
+    // 每个项目要自己声明的是「文档按哪套知识库方法搭」。所以这里只跟总开关走：
+    // 声明「本项目要不要验证」这件事已经不存在了——要验证就要有 VERIFY.md 与闸门，
+    // 没有就是欠账，由 evaluateVerify 用 ask 如实报出来，而不是被一个勾选框静音。
+    const verifyEnabled = enabled
     const decision = evaluateAsk({
       toolName: exec.name,
       args: exec.arguments,
-      closingStatus,
       enabled,
+      // 验证闭环需要知道「哪个工作区的 VERIFY.md」：会话创建元数据里带着绝对 cwd。
+      // 拿不到（子代理/非常规会话）就不判定——宁可漏问，不误伤全体。
+      root,
+      verifyEnabled,
     })
     if (decision) return decision
     // 不拥有决策：任何情况下都把裁决权交回流水线。
     return next()
+  }
+
+  /**
+   * 把面板传来的 workspaceId（或工作区**标题**）解析成**已注册工作区**的绝对路径。
+   * 白名单来源是宿主自己的工作区台账（storage），不是请求体——请求体只提供 id / 名字。
+   * 读不到台账时返回 null（fail-closed）。
+   *
+   * 2026-12-06 浏览器实测：面板挂在 `main` 插槽时宿主**不传** workspaceId，DOM 里也没有
+   * 可用的 data 属性，唯一稳定可见的是路由里的工作区分段（`#/workspace/<title>/session/…`）。
+   * 所以允许按 `title` 精确匹配——但**只接受唯一命中**，重名一律拒绝，避免选错区跑错闸。
+   */
+  const resolveWorkspaceRoot = (workspaceId) => {
+    if (typeof workspaceId !== 'string' || workspaceId === '') return null
+    try {
+      const file = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'storages', 'workspace.json')
+      const raw = JSON.parse(readFileSync(file, 'utf8'))
+      const table = raw?.tables?.workspaces || {}
+      const asPath = (meta) => {
+        const p = typeof meta?.path === 'string' ? meta.path : null
+        return p && p.startsWith('/') ? p : null
+      }
+      const direct = table[workspaceId]
+      if (direct) return asPath(direct)
+      const titleHits = Object.values(table).filter((meta) => meta && meta.title === workspaceId)
+      return titleHits.length === 1 ? asPath(titleHits[0]) : null
+    } catch {
+      return null
+    }
+  }
+
+  /** 宿主台账里的全部工作区（只读、只给 id/title/path 存在性），供面板做选择器。 */
+  const listWorkspaces = () => listWorkspaceRecords().map(({ path, ...rest }) => rest)
+
+  /** 方法 id → 人看的标签（面板与派发任务正文共用一份事实）。 */
+  const methodLabel = (id) => {
+    const m = DOC_METHODS.find((x) => x.id === id)
+    return m ? m.label : id
+  }
+
+  /**
+   * 取宿主 workspaceRegistry（服务晚到时用 inject 回调，但不轮询）。
+   * 与 webServer 同姿势：先 reflect，失败再直接取 ctx。
+   */
+  const probeRegistry = () => {
+    try {
+      const r = ctx.reflect?.get?.('workspaceRegistry', false)
+      if (r && typeof r.create === 'function') return r
+    } catch {}
+    try {
+      if (ctx.workspaceRegistry && typeof ctx.workspaceRegistry.create === 'function') return ctx.workspaceRegistry
+    } catch {}
+    return null
+  }
+
+  /** 取本机 Web 服务 origin（同源派发 taskboard 任务用），拿不到返回 null。 */
+  const probeOrigin = () => {
+    const server = probeWebServer()
+    try {
+      return typeof server?.getOrigin === 'function' ? server.getOrigin() : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 台账原始记录（含绝对路径，**只在服务端内部用**，不下发给面板）。
+   * 按 id 取根比按 title 取更安全：title 可重名，resolveWorkspaceRoot 的重名拒绝
+   * 会让矩阵里两个重名区同时显示「未知工作区」。
+   */
+  const listWorkspaceRecords = () => {
+    try {
+      const file = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'storages', 'workspace.json')
+      const raw = JSON.parse(readFileSync(file, 'utf8'))
+      const table = raw?.tables?.workspaces || {}
+      return Object.entries(table)
+        .map(([id, meta]) => ({
+          id,
+          title: typeof meta?.title === 'string' ? meta.title : id,
+          path: typeof meta?.path === 'string' && meta.path.startsWith('/') ? meta.path : null,
+          present: typeof meta?.path === 'string' && existsSync(meta.path),
+        }))
+        .sort((a, b) => a.title.localeCompare(b.title))
+    } catch {
+      return []
+    }
   }
 
   let disposePre = null
@@ -102,12 +324,461 @@ export function apply (ctx, config = {}) {
 
   const api = {
     getStatus () {
-      return { version: VERSION, askEnabled: enabled, stateLoaded, routeMounted: disposeRoute !== null }
+      // 0.11.0：不再暴露 askEnabled/stateLoaded —— 宿主 approval/policy 是唯一开关。
+      return { version: VERSION, routeMounted: disposeRoute !== null }
     },
-    async setEnabled (value) {
-      await writeAskEnabled(value, stateOpts)
-      enabled = value
-      console.log(`[dsh-governance] askEnabled 已切换为 ${value}`)
+    // 面板用的只读快照：待审闸门（要人确认 hash）、已批准记录、CLI 路径。
+    // 全部**只读**，不 spawn 脚本——打开面板不该有副作用。
+    async gateInfo (workspaceId) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) {
+        // 没指定区不算错误：面板是全局入口，本就可能还没选。把可选列表一起给出，
+        // 让界面能直接选，而不是只显示一句「未指定工作区」。
+        return { ok: false, root: null, workspaces: listWorkspaces(), message: '未选择工作区' }
+      }
+      const gateInfo = await buildGateInfo({ root: base, cli: resolveCliPath() })
+      return { ...gateInfo, workspaces: listWorkspaces() }
+    },
+    /**
+     * 面板主数据源：共享层快照 + 每个区的**文档搭建方式**。
+     * 一次给全所有区是刻意的——面板主体是「每个项目的文档按什么方法搭」，一屏看全部，
+     * 不该让人一个个点开才知道哪区还没定方法。检查只用文件事实，不 spawn、无副作用。
+     * 共享层（记忆体/Wiki/CLI/看板）读一次给全体，不按区重复。
+     */
+    async schemeInfo (workspaceId) {
+      const records = listWorkspaceRecords()
+      const list = records.map(({ path, ...rest }) => rest)
+      const presets = readPresets()
+      // 共享层：全项目一份，读一次就够（不按区变化，面板只展示不可勾选）。
+      const shared = checkShared()
+
+      // 矩阵：每个区只给轻量摘要（文档方法 + 是否有欠账），避免一次回太多。
+      const matrix = records.map((w) => {
+        const root = w.path && w.present ? w.path : null
+        const real = root ? resolveScheme(root, { presets }) : { docs: {}, docsSource: 'undeclared', projectFile: null, scheme: null }
+        const docs = root ? checkDocs(root, real) : { method: null, entry: null, issues: [] }
+        return {
+          id: w.id,
+          title: w.title,
+          present: w.present,
+          hasProjectFile: real.projectFile !== null,
+          scheme: real.scheme,
+          method: docs.method ? docs.method.id : null,
+          methodLabel: docs.method ? docs.method.label : null,
+          issues: docs.issues.length,
+        }
+      })
+
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) {
+        return { ok: false, root: null, workspaces: list, matrix, presets: presets.map((p) => p.name), shared, message: '未选择工作区' }
+      }
+      const resolved = resolveScheme(base, { presets })
+      const docs = checkDocs(base, resolved)
+      // buildGateInfo 是 async：直接展开 Promise 只会得到空对象（2026-12-06 实测
+      // `scheme` 响应里缺 ok/root/gates），必须先 await 再合并。
+      const gateInfo = await buildGateInfo({ root: base, cli: resolveCliPath() })
+      return {
+        ...gateInfo,
+        workspaces: list,
+        matrix,
+        presets: presets.map((p) => p.name),
+        // 共享层快照（只读）：记忆体 / Wiki 规则 / CLI / 看板 / 联网检索。
+        shared,
+        // 项目层：这个区的文档按哪套方法搭、入口在哪、有没有欠账。
+        scheme: {
+          name: resolved.scheme,
+          globalPresent: resolved.globalPresent,
+          projectFile: resolved.projectFile,
+          projectBroken: resolved.projectBroken,
+          docs: resolved.docs,
+          docsSource: resolved.docsSource,
+          problems: resolved.problems,
+          check: docs,
+          // 方法元数据与文档共用一份事实：管理单元 / 靠什么检索 / 哪种规模会失效。
+          methods: DOC_METHODS.map((m) => ({
+            id: m.id, label: m.label, hint: m.hint, unit: m.unit, index: m.index, breaks: m.breaks,
+          })),
+          // 闸门清单：base 是全局默认结构，effective 是叠加本项目增删后的实际清单。
+          gatesList: resolved.gates,
+        },
+      }
+    },
+    /** 写项目层方案（只写该区 agent/workflow.json 的 docs / scheme）。 */
+    async setProjectScheme (workspaceId, patch) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      // 根只能来自宿主台账——不接受请求体给路径（否则等于开放任意写）。
+      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      return writeProjectScheme({ root: base, patch })
+    },
+
+    // ---------------------------------------------------------------- 项目整体架构看板（D-37）
+    // ---------------------------------------------------------------- 全局架构层（D-38，m01814/m01846）
+    /**
+     * 多一层目录：`~/.dsh/dsh-governance/architecture/config.json`。
+     * 本机一份、全项目共用，放「各工作区里重复且不可更改的内容」——插件联动配合
+     * （cooperation）、本插件的缝合定位（stitch）、闸门验收通过条件（gatePasses）、
+     * 目录指纹规则（fingerprints）。面板可读、可直接编辑（自由 JSON），不参与任何判定。
+     */
+    async globalArch () {
+      const arch = readGlobalArch()
+      return {
+        ok: true,
+        present: arch.present,
+        display: archDisplayPath(),
+        arch,
+        // D-39：通用闸门（根目录总表）与工作区自定义闸门分层展示的依据。
+        // DEFAULT_GATES 是插件内置的通用清单，与每个项目 VERIFY.md 里那几行一致。
+        commonGates: DEFAULT_GATES.map((g) => ({
+          name: g.name, script: g.script, why: g.why || '', pass: g.pass || '',
+        })),
+        // 全局注入：AGENTS.md / skills / 各区 AGENTS.md 的只读体检（m02544 第 4 点）。
+        injections: injectionBoard({ workspaces: listWorkspaceRecords() }),
+      }
+    },
+
+    /** 保存全局架构层：内容必须是由 readGlobalArch 形状来的对象，路径固定不接受请求体。 */
+    async setGlobalArch (content) {
+      if (!content || typeof content !== 'object' || Array.isArray(content)) {
+        return { ok: false, message: '全局架构内容必须是对象' }
+      }
+      const written = writeGlobalArch(content)
+      if (!written.ok) return written
+      return { ok: true, file: written.file, display: archDisplayPath() }
+    },
+
+    /**
+     * 闸门「验收通过条件」可在页面修改（用户 m01814 第 3 点）：
+     * 把一条 `{name, script, pass, why}` 写进**本区** agent/workflow.json 的 docs.gates.add
+     * （复用 writeProjectScheme 的全部围栏：路径固定、未知键拒、符号链接拒、原子 rename）。
+     * 这里只改描述文字，不替人改脚本；脚本一改，人审 hash 会变（旧批准失效）由 CLI 把关。
+     */
+    async setGatePass (workspaceId, gate) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      if (!gate || typeof gate !== 'object' || typeof gate.name !== 'string' || typeof gate.script !== 'string') {
+        return { ok: false, message: '闸门条目需要 name 与 script' }
+      }
+      const add = { name: gate.name, script: gate.script }
+      if (typeof gate.pass === 'string') add.pass = gate.pass
+      if (typeof gate.why === 'string') add.why = gate.why
+      // 读现有 add 列表，替换同名条目（不改其它条目、不动 remove）。
+      const proj = readProjectScheme(base)
+      const prev = proj && proj.docs && proj.docs.gates && Array.isArray(proj.docs.gates.add)
+        ? proj.docs.gates.add.filter((g) => g && g.name !== gate.name)
+        : []
+      const written = writeProjectScheme({ root: base, patch: { docs: { gates: { add: [...prev, add] } } } })
+      if (!written.ok) return { ok: false, message: written.message }
+      return { ok: true, file: written.file, name: gate.name, note: '脚本路径如有改动，请重跑 dsh-gate approve 更新人审基线' }
+    },
+
+    /**
+     * 只读「目录指纹」体检（用户 m01814 第 4 点 + m02023 放宽）：按全局配置里的
+     * 通用目录分级规则排查本区，给出 `{inferred, confidence, evidence, mismatch}`。
+     * 纯 exists/readdir、零写盘；**声明永远优先**，指纹只提示「声明 vs 实况」的差异，
+     * 绝不改写 docs.method（agent-2 结论：目录指纹是证人与校对，不是判官）。
+     */
+    async archFingerprint (workspaceId) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      const arch = readGlobalArch()
+      const real = resolveScheme(base)
+      const fp = fingerprint(base, {
+        rules: arch.fingerprints || [],
+        declared: real.docs && real.docs.method ? real.docs.method : null,
+      })
+      return { ok: true, ...fp }
+    },
+
+    // 0.12.0 工作流生态插件与缝合蓝图 (Stitch Ecosystem)
+    async stitchBlueprint () {
+      return auditStitchStatus()
+    },
+    async stitchDiagnose (pluginId) {
+      return diagnosePluginAlignment(pluginId)
+    },
+    async stitchSnippet (pluginId) {
+      return generateAlignmentPatchSnippet(pluginId)
+    },
+    async injections () {
+      return { ok: true, items: injectionBoard() }
+    },
+    async pipelineStatus (workspaceId) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) return { ok: false, message: '未找到工作区' }
+      try {
+        const status = getPipelineStatus(base)
+        return { ok: true, ...status }
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+    async autoReflow (workspaceId, options = {}) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) return { ok: false, message: '未找到工作区' }
+      try {
+        const result = autoReflowFailure(base, options)
+        return result
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+    async matchTask (workspaceId, task = {}) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) return { ok: false, message: '未找到工作区' }
+      try {
+        const result = matchTaskGates(base, task)
+        return { ok: true, ...result }
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+    async fullStitchConfig () {
+      return { ok: true, config: generateFullStitchConfig() }
+    },
+    async memoryStatus (workspaceId) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) return { ok: false, message: '未找到工作区' }
+      try {
+        const status = getWorkspaceMemoryStatus(base)
+        return { ok: true, status }
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+    async memoryWarmup (workspaceId) {
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      if (!base) return { ok: false, message: '未找到工作区' }
+      try {
+        const result = warmupWorkspaceMemory(base)
+        return { ok: true, ...result }
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+    async crossTaskPrepare (data = {}) {
+      try {
+        const sourceBase = resolveWorkspaceRoot(data.sourceWorkspaceId) || gateRoot
+        const targetBase = resolveWorkspaceRoot(data.targetWorkspaceId)
+        if (!sourceBase || !targetBase) {
+          return { ok: false, message: '未找到源或目标工作区' }
+        }
+        const envelope = prepareCrossWorkspaceTaskEnvelope({
+          sourceWorkspacePath: sourceBase,
+          targetWorkspacePath: targetBase,
+          title: data.title || '跨工作区协同任务',
+          description: data.description || '',
+          urgency: data.urgency || 'normal'
+        })
+        return { ok: true, envelope }
+      } catch (err) {
+        return { ok: false, message: err.message }
+      }
+    },
+
+    /**
+     * 面板主数据源 = 三块只读事实 + 每区的「首次搭建 / 已锁定」状态：
+     *   - globalArch：全局架构层（合作/缝合/验收条件/指纹规则）一份，本机共用；
+     *   - fingerprint：选中区的目录指纹体检（声明 vs 实况），只读；
+     *   - shared：共享设施（记忆体/Wiki/CLI/看板/检索），全项目一份、只读；
+     *   - plugins：工作流相关三方插件实况（启用了哪些/被调成什么样/配置写在哪），
+     *     插件进程级加载，`perWorkspace:false` 明确回答「不能按区启用」；
+     *   - workspaces：每个区的架构状态（locked / skeleton / 当前方法 / 入口）。
+     * 预设清单单独给全（label + description + docs），供「首次搭建」选择。
+     * 全部文件事实，不 spawn、不写盘。
+     */
+    async archInfo (workspaceId) {
+      const records = listWorkspaceRecords()
+      const presets = readPresets()
+      const shared = checkShared()
+      const plugins = pluginBoard()
+      const workspaces = records.map((w) => {
+        const root = w.path && w.present ? w.path : null
+        const arch = root ? architectureState(root) : { root: null, sessions: 0, skeleton: { hasScheme: false, hasVerify: false, ready: false }, locked: false, reason: '目录不可达或路径未登记' }
+        const real = root ? resolveScheme(root, { presets }) : { docs: {}, docsSource: 'undeclared', projectFile: null, scheme: null }
+        return {
+          id: w.id,
+          title: w.title,
+          present: w.present,
+          arch,
+          scheme: real.scheme,
+          docs: real.docs,
+          docsSource: real.docsSource,
+          method: real.docs && real.docs.method ? real.docs.method : null,
+          methodLabel: real.docs && real.docs.method && methodLabel(real.docs.method),
+          entry: real.docs && real.docs.entry ? real.docs.entry : null,
+        }
+      })
+      const base = resolveWorkspaceRoot(workspaceId) || gateRoot
+      // 前端从路由拿到的是「工作区标题」（不是 id），所以 selected 要按 id 或 title 两种都认。
+      const selected = workspaces.find((w) => w.id === workspaceId || w.title === workspaceId) || null
+      // 选中区的闸门快照也一并给全，让「架构看板」一屏就能看到本区判据；
+      // 锁定后闸门也是「整理」的对象（派任务改 VERIFY.md），不是这里能直接改的。
+      let gateInfo = null
+      if (base) {
+        try { gateInfo = await buildGateInfo({ root: base, cli: resolveCliPath() }) } catch { gateInfo = null }
+      }
+      const globalArch = readGlobalArch()
+      const fp = base ? fingerprint(base, {
+        rules: globalArch.fingerprints || [],
+        declared: selected && selected.docs && selected.docs.method ? selected.docs.method : null,
+      }) : null
+      // 0.11.0：把「生效闸门清单」连 script/pass/why 一起给面板，供「验收通过条件」编辑卡用。
+      // checkDocs 只读算差，不写盘；pass 是给人看的描述文字，判定路径不读它。
+      const real = base ? resolveScheme(base, { presets }) : null
+      const docsCheck = base && real ? checkDocs(base, real) : null
+      let pipeline = null
+      if (base) {
+        try { pipeline = getPipelineStatus(base) } catch { pipeline = null }
+      }
+      return {
+        ok: true,
+        root: base,
+        shared,
+        plugins,
+        gateInfo,
+        pipeline,
+        effectiveGates: docsCheck && Array.isArray(docsCheck.gates) ? docsCheck.gates : [],
+        presets: presets.map((p) => ({ name: p.name, label: p.label, description: p.description, docs: p.docs, error: p.error })),
+        workspaces,
+        selected: selected ? { id: selected.id, title: selected.title, arch: selected.arch } : null,
+        globalArch: { present: globalArch.present, display: archDisplayPath(), cooperation: globalArch.cooperation, stitch: globalArch.stitch, gatePasses: globalArch.gatePasses, fingerprints: globalArch.fingerprints, note: globalArch.note },
+        commonGates: DEFAULT_GATES.map((g) => ({ name: g.name, script: g.script, why: g.why || '', pass: g.pass || '' })),
+        injections: injectionBoard({ workspaces: listWorkspaceRecords() }),
+        fingerprint: fp,
+        stitch: auditStitchStatus(),
+        memoryStatus: base ? getWorkspaceMemoryStatus(base) : null,
+      }
+    },
+
+    /**
+     * 在面板里新建工作区：路径先过 validateNewWorkspacePath 围栏（家目录内真实目录），
+     * 再调宿主 `workspaceRegistry.create(path, title)`（宿主自己还会 realpath 一次）。
+     * 只注册，不搭骨架——搭骨架由下一步 applyArchitecture 在无会话时做。
+     */
+    async createWorkspace (path, title) {
+      const check = validateNewWorkspacePath(path, title)
+      if (!check.ok) return { ok: false, message: check.message }
+      const registry = probeRegistry()
+      if (!registry || typeof registry.create !== 'function') {
+        return { ok: false, message: '宿主未提供 workspaceRegistry，无法在面板里新建工作区；请在宿主界面新建' }
+      }
+      try {
+        const entity = await registry.create(check.root, check.title)
+        const root = typeof entity?.path === 'string' ? entity.path : check.root
+        return { ok: true, root, title: check.title, id: entity?.id ?? null }
+      } catch (error) {
+        return { ok: false, message: '新建工作区失败：' + (error?.message ?? String(error)) }
+      }
+    },
+
+    /**
+     * 首次搭建：把「init 模式」从命令行挪到面板里做（用户 m01099）。
+     * 只在架构未锁定时可写；锁定一律拒绝并提示改走派发整理任务。
+     * 三件原子动作：① 写 agent/workflow.json（复用 writeProjectScheme，含全部围栏）
+     * ② 跑共享 CLI 的 init 补 VERIFY.md + agent/ 骨架 ③ 落文档入口桩（不覆盖已有）。
+     */
+    async applyArchitecture (workspaceId, presetName) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      const ready = canApplyArchitecture(base)
+      if (!ready.ok) return { ok: false, message: ready.reason, locked: true }
+      const presets = readPresets()
+      const preset = presets.find((p) => p.name === presetName)
+      if (!preset || preset.error) return { ok: false, message: '未知预设：' + String(presetName) }
+      const docs = preset.docs || {}
+      const method = typeof docs.method === 'string' ? docs.method : null
+      if (!method || !DOC_METHODS.some((m) => m.id === method)) {
+        return { ok: false, message: '预设里的 docs.method 不合法：' + String(method) }
+      }
+
+      const steps = []
+      // ① 写项目层声明（scheme + docs.method + docs.entry）。复用唯一写盘入口。
+      const written = writeProjectScheme({ root: base, patch: { scheme: presetName, docs: { method, entry: docs.entry || null } } })
+      if (!written.ok) return { ok: false, message: '写 agent/workflow.json 失败：' + written.message }
+      steps.push(`agent/workflow.json ← ${presetName} / ${method}`)
+      // ② 补 VERIFY.md + agent/{gates,verdicts}/ + 记忆回流.md（CLI 幂等，已存在就保留）。
+      const init = await runCli(resolveCliPath(), { root: base, action: 'init', args: [] })
+      steps.push(init.exit === 0 ? 'VERIFY.md 与 agent/ 骨架已就位（dsh-gate init，幂等）' : `init 返回 ${init.exit}：${init.stderr || init.stdout}`)
+      // ③ 文档入口桩：只在文件不存在时写，绝不覆盖人已经写好的 README/docs。
+      if (typeof docs.entry === 'string' && docs.entry !== '') {
+        const s = scaffoldEntry(base, docs.entry, methodLabel(method))
+        steps.push(s.created ? `入口 ${s.path} 已生成` : `入口未生成：${s.reason}`)
+      }
+      // init 非 0 也要如实回报（红灯纪律），但不把前面已写的声明回滚——幂等可重跑。
+      return { ok: init.exit === 0, exit: init.exit, root: base, preset: presetName, method, steps, message: init.exit === 0 ? '首次架构搭建完成' : '声明已写入，但 init 未通过，请看 steps' }
+    },
+
+    /**
+     * 锁定后的「整理」：往该区派一条 taskboard 任务，让那个区的 agent 自己改。
+     * 插件只组装请求体并走同源 POST，不直接改已锁定区的文件。
+     */
+    async dispatchReorg (workspaceId, presetName) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      const arch = architectureState(base)
+      const allowed = canDispatch(arch)
+      if (!allowed.ok) return { ok: false, message: allowed.reason }
+      const presets = readPresets()
+      const preset = presets.find((p) => p.name === presetName)
+      if (!preset || preset.error) return { ok: false, message: '未知预设：' + String(presetName) }
+      const method = preset.docs && preset.docs.method ? preset.docs.method : 'freeform'
+      const real = resolveScheme(base, { presets })
+      const rec = listWorkspaceRecords().find((w) => w.id === workspaceId)
+      const body = buildReorgTask({
+        workspaceId,
+        workspaceTitle: rec ? rec.title : '',
+        presetName,
+        presetLabel: preset.label || presetName,
+        method,
+        entry: preset.docs && preset.docs.entry ? preset.docs.entry : '',
+        description: preset.description || '',
+        currentMethod: real.docs && real.docs.method ? real.docs.method : '',
+      })
+      const origin = probeOrigin()
+      if (!origin) return { ok: false, message: '拿不到本机 Web 服务地址（webServer 未就绪），无法派发任务' }
+      try {
+        const response = await fetch(origin + '/dsh-taskboard/tasks', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        const text = await response.text()
+        let parsed = {}
+        try { parsed = text ? JSON.parse(text) : {} } catch { parsed = { raw: String(text).slice(0, 500) } }
+        if (!response.ok || parsed.ok === false) {
+          return { ok: false, status: response.status, message: '派发失败：' + (parsed.message || parsed.raw || response.statusText) }
+        }
+        const taskId = parsed.value?.id ?? parsed.value?.taskId ?? parsed.id ?? null
+        return { ok: true, status: response.status, taskId, title: body.title }
+      } catch (error) {
+        return { ok: false, message: '派发请求失败：' + (error?.message ?? String(error)) }
+      }
+    },
+    // 0.11.0 删除 setEnabled：宿主 approval/policy 是唯一人审开关，面板不再翻转插件开关。
+    // 验证闭环动作（init/plan/gate/verify/audit）：转发给 CLI 子进程，插件内不实现判定。
+    // root 绝不取请求体里的**路径**（否则等于开一个「到任意路径跑脚本」的口子）。
+    // 请求体只能给 workspaceId，由插件去宿主台账里查真实路径（白名单）。
+    async runGate (action, args, root, workspaceId) {
+      if (!ACTIONS.has(action)) return { exit: 2, stdout: '', stderr: `未知动作: ${action}` }
+      // 根来源优先级（2026-12-06 评审 H1）：
+      //   1) 调用方显式给的会话 cwd（agent 工具路径）
+      //   2) workspaceId → 宿主已注册工作区里查到的 path（路由路径，白名单）
+      //   3) cordis config 的 gateRoot
+      //   4) 都没有 → 拒绝。**绝不退回 process.cwd()**。
+      const base = (typeof root === 'string' && root !== '')
+        ? root
+        : (resolveWorkspaceRoot(workspaceId) || gateRoot)
+      if (!base) {
+        return { exit: 2, stdout: '', stderr: 'FAIL 没有工作区根：请在 cordis.patch.yml 配置 gateRoot，或由会话传入 cwd / workspaceId' }
+      }
+      // 只调不实现：判定、跑闸、写 verdict 全在 CLI 子进程里完成（分层见 lib/runner.mjs 头注释）。
+      // 不传 approvedHash（评审 V3）：人审令牌绝不从 HTTP 请求体注入 CLI env。
+      return runCli(resolveCliPath(), {
+        root: base,
+        action,
+        args: Array.isArray(args) ? args : [],
+      })
     }
   }
 
@@ -145,7 +816,7 @@ export function apply (ctx, config = {}) {
     console.warn(msg)
   }
 
-  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled}（仅人审提醒，无自动拒绝/verdict）`)
+  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled}（工作流方案 + 交付前验证闸，只 ask 不自动拒绝）`)
 
   const dispose = () => {
     try { disposePre?.() } catch {}

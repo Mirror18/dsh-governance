@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="dsh 实践档案">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A0F1E"/>
+      <stop offset="0.55" stop-color="#111A31"/>
+      <stop offset="1" stop-color="#0A0F1E"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4D6BFE"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.12" r="0.7">
+      <stop offset="0" stop-color="#4D6BFE" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#4D6BFE" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#FFFFFF" stroke-opacity="0.045"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="300" fill="url(#bg)"/>
+  <rect width="1280" height="300" fill="url(#grid)"/>
+  <rect width="1280" height="300" fill="url(#glow)"/>
+  <rect x="0" y="0" width="1280" height="4" fill="url(#accent)"/>
+
+  <text x="72" y="88" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" letter-spacing="4" fill="#7C8DB5">DEEPSEEK HARNESS · 实践档案</text>
+
+  <text x="72" y="168" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif" font-size="60" font-weight="700" fill="#F2F5FF">dsh 记录</text>
+
+  <text x="72" y="212" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif" font-size="21" fill="#A9B6D3">排障 · 改造 · 实验 —— 可复现、能恢复、可继续用</text>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">
+    <rect x="72" y="242" width="128" height="30" rx="15" fill="#4D6BFE" fill-opacity="0.14" stroke="#4D6BFE" stroke-opacity="0.45"/>
+    <text x="136" y="262" text-anchor="middle" fill="#B9C6FF">0.2.2-rc.5</text>
+
+    <rect x="212" y="242" width="118" height="30" rx="15" fill="#8B5CF6" fill-opacity="0.12" stroke="#8B5CF6" stroke-opacity="0.4"/>
+    <text x="271" y="262" text-anchor="middle" fill="#CDB7FF">Diataxis</text>
+
+    <rect x="342" y="242" width="150" height="30" rx="15" fill="#22C55E" fill-opacity="0.10" stroke="#22C55E" stroke-opacity="0.35"/>
+    <text x="417" y="262" text-anchor="middle" fill="#A7EFC4">makai / mirror</text>
+  </g>
+
+  <text x="1180" y="230" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="190" font-weight="700" fill="#FFFFFF" fill-opacity="0.045">dsh</text>
+</svg>

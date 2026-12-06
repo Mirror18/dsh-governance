@@ -1,19 +1,96 @@
-# dsh-governance 项目约定
+# dsh-governance 插件开发项目记忆
 
-治理环一体化仓库 = **插件**（DSH 结构强制层）+ **内核**（agent/ 协议与 scripts/ 五命令）+ **知识库**（docs/）。设计解释、SOP 与来源映射见 [docs/README.md](docs/README.md)；本文件是 agent 注入层，只放硬规则。
+本工作区是 **DeepSeek Harness (DSH) 官方插件 `dsh-governance`** 的源码开发与演进仓库。
+DSH 每次在本目录启动会话都会自动加载本文件；关于本插件的架构设计、开发规范、测试流程与安全底线以本文件为准。
 
-## 硬规则
+---
 
-1. 收尾前 `npm test` 与 `node scripts/dsh-gate.mjs docs-index-sync` 必须全绿，不过不提交。
-2. `docs/` 新增或移动文档必须同步**本层 README** 与**根 README 目录树**（`agent/gates/docs-index-sync.mjs` 强制）。
-3. 内核纯净：`agent/` 与 `scripts/` 六命令不得出现宿主 API（`@deepseek-ai/*`、`ctx.tools` 等）与真实家目录字样，`node scripts/dsh-audit.mjs --portable` 全绿为准。
-4. 知识库上游是 [Mirror18/dsh-private](https://github.com/Mirror18/dsh-private)（`local`/`work` 分支）；本仓改动不回写上游，向上游搬运经验需注明适用条件。
-5. 本仓是公开仓：入库不得含真实家目录、账号标识、一次性 token（写法同 dsh-private 红线：`~/` 路径、占位符、`<REDACTED>`）。
-6. 文档语义级改动在 [docs/操作指南/治理环-实施与开发记录-2026-12-03.md](docs/操作指南/治理环-实施与开发记录-2026-12-03.md) §4 开发记录留一行；`agent/CONSTITUTION.md` 行级改动另走 LEDGER 与五步闸门。
+## 1. 项目定位与三层分工
 
-## 快速指引
+`dsh-governance` 定位为 DSH 工作流方案管理器与架构看板插件：
+- **跨工作区方案分发**：实现全局默认方案、预设模板与工作区个性化配置的三层逐级继承与覆盖。
+- **交付前验证闭环**：通过 `tools/pre-execute` 钩子拦截未经自验的交付动作（如 `git commit/push`、看板移入 `in_review`、提交执行报告），强制推动工程自验。
+- **架构看板与生命周期管理**：在 Web 设置中心提供全景看板，辅助多工作区选择文档搭建方法并锁定骨架。
 
-- 知识库入口与阅读路径：[docs/README.md](docs/README.md)
-- 治理环日常操作（五命令、退役、评估闭环）：[docs/操作指南/治理环工作流.md](docs/操作指南/治理环工作流.md)
-- 插件面板与开关：[README.md](README.md)「开关与状态」
-- 开发流水账：[docs/操作指南/治理环-实施与开发记录-2026-12-03.md](docs/操作指南/治理环-实施与开发记录-2026-12-03.md) §4
+### 三层分工架构（2026-12-06 用户拍板：「插件调 CLI，但只调不实现」）
+
+| 层级 | 载体 | 职责定位 | 交互方式 |
+|---|---|---|---|
+| **判定层** | CLI `dsh-gate`（`~/bin/dsh-gate`，源码 `~/src/dsh-gate`） | 运行闸门脚本、校验 verdict、前置计划审查、治理审计。独立子进程运行，杜绝阻塞或破坏宿主。 | 命令行执行：`dsh-gate <action>` |
+| **触发层** | 插件 `dsh-governance`（本仓库，`link:` 安装） | 宿主内 `tools/pre-execute` 拦截未验证的交付动作并触发 `ask`；提供 Web 管理面板与方案分发。**插件内不实现判定，只 spawn CLI**。 | 宿主生命周期拦截与 Web 路由 |
+| **执行层** | Agent / 开发者 | 在工作区编写计划、调用 `dsh-gate` 跑闸、根据失败回流修正代码。 | Bash 调用与结果记录 |
+
+---
+
+## 2. 核心代码与目录导航
+
+```
+.
+├── index.js             # Cordis 插件入口：注册 pre-execute 钩子、挂载 Web API 路由、生命周期清理
+├── client.js            # 前端 Web 插件：注入 DSH 设置中心「工作流方案」面板（Vanilla JS/CSS）
+├── package.json         # 插件元数据（name: dsh-governance, link: 模式安装）
+├── icon.svg             # 面板图标
+├── lib/                 # 核心逻辑模块
+│   ├── verdicts.js      # 交付动作识别正则、近期合格 verdict 判定、ask 决策逻辑
+│   ├── scheme.mjs       # 三层方案合并算法（全局 default ← 预设 preset ← 项目 workflow.json）
+│   ├── runner.mjs       # 安全子进程执行器：封装 dsh-gate CLI 异步调用与错误兜底
+│   ├── policy.js        # 路径安全与边界策略（防遍历、防符号链接逃逸、工作区白名单）
+│   ├── architecture.js  # 工作区生命周期状态识别（未锁定/已锁定）与骨架初始化
+│   ├── fingerprint.js   # 目录指纹提取（Diataxis/KCS/StoryBible 等文档方法匹配）
+│   └── global-arch.js   # 全局架构层配置持久化与读写
+├── schemes/             # 方案模板库
+│   ├── default.json     # 全局默认基线方案
+│   └── presets/         # 预设模板（full, lite, strict, docs 等）
+├── test/                # 单元测试套件（Node 24 原生 node:test，覆盖率与回归保障）
+├── agent/               # 本工作区自举验证与治理资产
+│   ├── workflow.json    # 本区方案声明
+│   ├── gates/           # 本区闸门脚本（docs-index-sync, plugin-manifest, verdict-reflow）
+│   ├── verdicts/        # 本区历史判决记录
+│   └── 记忆回流.md      # 踩坑与修复记录
+├── VERIFY.md            # 本区闸门定义与自验契约
+└── docs/                # Diátaxis 架构的插件设计、解释、参考与开发指南
+```
+
+---
+
+## 3. 开发规范与安全红线
+
+本插件遵循全局 `dsh-plugin-dev` 规范，改动必须满足以下硬规则：
+
+1. **测试驱动，不过不交付**：
+   - 核心逻辑变更先编写/更新 `test/*.test.js`。
+   - 每次提交或重启前必须保证 `npm test` **100% 全绿（Pass 240+，Fail 0）**。
+2. **严禁在宿主进程内直接跑未知脚本**：
+   - 插件绝不直接执行工作区的 `VERIFY.md` 脚本；所有脚本判定全部委托给 `dsh-gate` 外部进程执行。
+   - 拦截交付动作时仅做**只读判定**（检查 `agent/verdicts/` 中 6 小时内是否存在有效 verdict）。
+3. **交付动作与验证动作严格解耦**：
+   - 交付动作仅限定为：`git commit`、`git push`、看板任务移入 `in_review`、提交 `taskboard_execution_report`。
+   - **`dsh-gate` 各项子命令是验证工具，绝不是交付动作**，严禁拦截，彻底杜绝死锁。
+4. **路径严格限制与逃逸防护**：
+   - 插件涉及工作区路径时，一律基于 DSH 宿主已注册的合法工作区白名单进行 `realpath` 校验，禁止通过参数指定任意路径，禁止符号链接跨根逃逸。
+5. **本地重装与调试纪律**：
+   - 本机调试通过 `bash ~/.dsh/skills/dsh-plugin-dev/bin/dsh-dev ~/work-flow` 触发重装与延时重启。
+   - 严禁在当前 agent 会话内直接无延迟执行 `systemctl restart dsh-web.service`。
+
+---
+
+## 4. 本区自验与交付闸门
+
+在修改本插件代码后，完成交付前按以下顺序执行自验闭环：
+
+```bash
+# 1. 运行全部单元测试
+npm test
+
+# 2. 运行本工程自验闸门（生成合格 verdict）
+dsh-gate gate docs-index-sync
+dsh-gate gate plugin-manifest
+
+# 3. 校验 verdict 完整性
+dsh-gate verify agent/verdicts/<最新verdict>.json
+
+# 4. 治理审计自查
+dsh-gate audit
+```
+
+所有验证通过后，方可执行交付动作。

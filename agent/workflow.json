@@ -1,0 +1,8 @@
+{
+  "docs": {
+    "method": "diataxis",
+    "entry": "docs/README.md"
+  },
+  "version": 1,
+  "scheme": "full"
+}

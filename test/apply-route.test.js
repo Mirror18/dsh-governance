@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { apply, resetHostState } from '../index.js'
+
+// 0.11.0：删掉 `set`（askEnabled 开关）与 state.json 持久化。宿主 approval/policy
+// 是唯一人审开关。这些用例改为验收：GET 状态、路由注册/热重载、新动作的守卫。
 
 function makeCtx () {
   const state = { pre: [], warnings: [], info: [], routes: [] }
@@ -58,42 +61,34 @@ function makeRes () {
   }
 }
 
-test('apply: 注册面板路由，GET 返回状态', async () => {
+test('apply: 注册面板路由，GET 返回版本与挂载状态（不再有 askEnabled 开关）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   try {
     resetHostState()
     const ctx = makeCtx()
-    const dispose = apply(ctx, { askEnabled: false, stateDir: dir })
+    const dispose = apply(ctx, {})
     assert.equal(ctx.state.routes.length, 1)
     const res = makeRes()
     await ctx.state.routes[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
-    assert.equal(res.json().askEnabled, false)
     assert.equal(res.json().ok, true)
+    assert.equal(res.json().version, '0.11.1')
+    assert.equal(res.json().askEnabled, undefined, '插件不再暴露第二个人审开关')
     dispose()
     await rm(dir, { recursive: true, force: true })
   } catch (e) { await rm(dir, { recursive: true, force: true }); throw e }
 })
 
-test('apply: 面板改开关持久化并影响后续判定（无需重启）', async () => {
+test('apply: 旧的 `set` 动作已删除——面板不能翻转人审开关', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   resetHostState()
   const ctx = makeCtx()
-  const dispose = apply(ctx, { askEnabled: false, stateDir: dir })
+  const dispose = apply(ctx, {})
   try {
-    // 关闭时高危放行
-    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).marker, 'next')
-
     const res = makeRes()
     await ctx.state.routes[0].handler(makeReq({ method: 'POST', body: { action: 'set', askEnabled: true } }), res)
-    assert.equal(res.statusCode, 200)
-
-    // 开启后立刻生效
-    const asked = await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)
-    assert.equal(asked.kind, 'ask')
-
-    const raw = await readFile(join(dir, 'state.json'), 'utf8')
-    assert.deepEqual(JSON.parse(raw), { askEnabled: true })
+    assert.equal(res.statusCode, 400)
+    assert.match(res.json().message, /unsupported action/)
   } finally {
     dispose()
     resetHostState()
@@ -101,18 +96,14 @@ test('apply: 面板改开关持久化并影响后续判定（无需重启）', a
   }
 })
 
-test('apply: 状态文件优先于 cordis 默认值（启动即生效）', async () => {
+test('apply: 高危命令恒定弹 ask（开关归宿主），普通命令透传', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   try {
-    await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, 'state.json'), JSON.stringify({ askEnabled: true }), 'utf8')
     resetHostState()
     const ctx = makeCtx()
-    const dispose = apply(ctx, { askEnabled: false, stateDir: dir })
-    // 等异步读盘落定
-    await new Promise((r) => setTimeout(r, 50))
-    const asked = await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)
-    assert.equal(asked.kind, 'ask')
+    const dispose = apply(ctx, {})
+    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).kind, 'ask')
+    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'ls' }), next)).marker, 'next')
     dispose()
   } finally {
     resetHostState()
@@ -124,7 +115,7 @@ test('apply: 路由注册失败不影响 ask 钩子', async () => {
   resetHostState()
   const ctx = makeCtx()
   ctx.webServer.register = () => { throw new Error('duplicate route') }
-  const dispose = apply(ctx, { askEnabled: true })
+  const dispose = apply(ctx, {})
   assert.equal(ctx.state.pre.length, 1)
   assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).kind, 'ask')
   assert.ok(ctx.state.warnings.some((w) => /路由注册失败/.test(w)))
@@ -135,10 +126,10 @@ test('H4: 热重载「新 apply 先于旧 dispose」仍保留唯一钩子（不 
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   resetHostState()
   const ctx = makeCtx()
-  const disposeNew = apply(ctx, { askEnabled: true, stateDir: dir })
+  const disposeNew = apply(ctx, {})
   // 旧 dispose 在新 apply 之后才被调用：不得把钩子拆空
   disposeNew()
-  const disposeAfter = apply(ctx, { askEnabled: true, stateDir: dir })
+  const disposeAfter = apply(ctx, {})
   try {
     assert.equal(ctx.state.pre.length, 1, 'must keep exactly one hook')
     const decision = await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)
@@ -154,8 +145,8 @@ test('H4: 重复 apply 不会叠加钩子', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   resetHostState()
   const ctx = makeCtx()
-  const d1 = apply(ctx, { askEnabled: true, stateDir: dir })
-  const d2 = apply(ctx, { askEnabled: true, stateDir: dir })
+  const d1 = apply(ctx, {})
+  const d2 = apply(ctx, {})
   try {
     assert.equal(ctx.state.pre.length, 1, 'repeated apply must not stack hooks')
     assert.equal(ctx.state.routes.length, 1, 'repeated apply must not stack routes')
@@ -166,14 +157,14 @@ test('H4: 重复 apply 不会叠加钩子', async () => {
   }
 })
 
-test('H4: 钩子挂载失败时抛出且不留半成品', async () => {
+test('H4: 钩子挂载失败时抛出且不留半成品', () => {
   resetHostState()
   const ctx = makeCtx()
   ctx.on = () => { throw new Error('event bus unavailable') }
-  assert.throws(() => apply(ctx, { askEnabled: true }), /event bus unavailable/)
+  assert.throws(() => apply(ctx, {}), /event bus unavailable/)
   // 失败后仍可正常 apply（不卡死）
   const good = makeCtx()
-  const dispose = apply(good, { askEnabled: true })
+  const dispose = apply(good, {})
   assert.equal(good.state.pre.length, 1)
   dispose()
   resetHostState()
@@ -184,7 +175,7 @@ test('webServer 缺失时 ask 钩子仍工作', async () => {
   resetHostState()
   const ctx = makeCtx()
   delete ctx.webServer
-  const dispose = apply(ctx, { askEnabled: true, stateDir: dir })
+  const dispose = apply(ctx, {})
   try {
     assert.equal(ctx.state.pre.length, 1)
     assert.ok(ctx.state.warnings.some((w) => /webServer/.test(w)))
@@ -211,7 +202,7 @@ test('H3/H4: 宿主直读 ctx.webServer 抛 inject 错误时，改走 reflect.ge
   Object.defineProperty(ctx, 'webServer', {
     get () { throw new Error('cannot get property "webServer" without inject') },
   })
-  const dispose = apply(ctx, { askEnabled: false, stateDir: dir })
+  const dispose = apply(ctx, {})
   try {
     assert.equal(registered.length, 1, 'route must be registered via reflect.get')
     assert.equal(registered[0].path, '/dsh-governance')
@@ -241,7 +232,7 @@ test('I-37: webServer 在 apply 之后才提供时，延迟注入仍挂上面板
     },
     logger: { info (m) { ctx.state.info.push(m) }, warn (m) { ctx.state.warnings.push(m) } },
   }
-  const dispose = apply(ctx, { askEnabled: false, stateDir: dir })
+  const dispose = apply(ctx, {})
   try {
     assert.equal(registered.length, 0, '服务未就绪时不该挂上')
     assert.equal(deferred.length, 1, '应登记一次延迟注入')
@@ -255,7 +246,7 @@ test('I-37: webServer 在 apply 之后才提供时，延迟注入仍挂上面板
     const res = makeRes()
     await registered[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
-    assert.equal(res.json().askEnabled, false)
+    assert.equal(res.json().version, '0.11.1')
   } finally {
     dispose()
     resetHostState()

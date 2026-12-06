@@ -4,7 +4,7 @@
 // 检查：
 //   ① 活引用：CONSTITUTION [active]/[guard] 行的来源文件是否还在（来源形如 `路径 §x` / `AGENTS.md「…」`）
 //   ② 相位扫描：STATE 当前相位是否在合法集合内
-//   ③ 记忆配额：注入层（AGENTS.md）行数上限，超了=注入层高租金地段被挤爆（无 AGENTS.md 的仓库跳过）
+//   ③ 记忆配额：注入层（AGENTS.md）行数上限，超了=注入层高租金地段被挤爆
 //   --portable 追加：内核目录（agent/ + scripts/dsh-{gate,verify,audit,retire,report,close}.mjs）不得出现宿主 API / 真实家目录字样
 // exit：0 全绿 / 1 有红灯 / 2 用法错误。只读，不写文件。
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -59,16 +59,12 @@ if (!phases.some((p) => phase.includes(p))) {
 }
 notes.push(`相位: ${phase || "(未读到)"}`);
 
-// ---------- ③ 记忆配额（AGENTS.md 为注入层；可移植仓库可缺省，缺省即跳过） ----------
-const agentsPath = join(root, "AGENTS.md");
-if (existsSync(agentsPath)) {
-  const agentsLines = readFileSync(agentsPath, "utf8").split("\n").filter((l) => l.trim()).length;
-  const QUOTA = 120;
-  if (agentsLines > QUOTA) fails.push(`注入层配额: AGENTS.md ${agentsLines} 行 > ${QUOTA} 行`);
-  notes.push(`注入层: AGENTS.md ${agentsLines}/${QUOTA} 行`);
-} else {
-  notes.push("注入层: 无 AGENTS.md，跳过配额核查");
-}
+// ---------- ③ 记忆配额 ----------
+const agentsMd = readFileSync(join(root, "AGENTS.md"), "utf8");
+const agentsLines = agentsMd.split("\n").filter((l) => l.trim()).length;
+const QUOTA = 120;
+if (agentsLines > QUOTA) fails.push(`注入层配额: AGENTS.md ${agentsLines} 行 > ${QUOTA} 行`);
+notes.push(`注入层: AGENTS.md ${agentsLines}/${QUOTA} 行`);
 
 // ---------- --portable：内核纯净 ----------
 if (portable) {

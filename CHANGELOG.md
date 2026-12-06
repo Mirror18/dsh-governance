@@ -1,3 +1,439 @@
+## 0.12.0 — 2026-12-07
+
+准备开源发布（同 dsh-bws 标准）：开源 Apache-2.0 协议，解开交付拦截死锁，补齐全量测试与架构看板。
+
+### 修复与加固
+- **解开交付判定死锁**：在 `lib/verdicts.js` 中将 `dsh-gate-invoke` 从 `FINALIZE_PATTERNS` 移除，确保跑验证门禁命令（`dsh-gate plan/gate/verify/audit/init`）永远不被当作交付动作拦截。
+- **环境前缀正则容错**：优化 `git-finalize` 正则，支持识别带环境变量前缀的提交命令（如 `ENV=1 git commit`）。
+- **生命周期清理**：增强路由注销与生命周期处置，避免热重载时路由重复挂载报错。
+- **开源发布规范**：移除 `private: true`，增加 Apache-2.0 完整 `LICENSE`，补齐 repository、keywords 等发布元数据。
+
+### 测试
+- `npm test` → **240 tests / 240 pass / 0 fail**。
+
+## 0.11.1 — 2026-12-06
+
+把面板按「共有 vs 每区」重新分视图，并把「能看的」和「能改的」彻底分开（用户 m02544，D-39）。
+
+### 行为变更（破坏性）
+- **视图分离**：共享且各区改不了的（共享设施 / 工作流插件 / 全局架构层 / 目录识别规则 /
+  全局 AGENTS.md + skills）**只在左侧第一个「全局架构层」节点显示**；工作区视图不再显示它们，
+  只留本区的东西：首次搭建/锁定、目录指纹体检、闸门（通用只读 + 自定义可编辑）。
+  修掉 0.11.0 里 `sharedCard`/`pluginCard` 无条件渲染、`globalCard` 泄漏进工作区视图的问题。
+- **识别规则改为内置只读、人类可读**：`fingerprints` 不再出现在可编辑 JSON 里，
+  `readGlobalArch()` 与 `writeGlobalArch()` 双端强制回填内置值（直接 POST 或手改文件都改不动）。
+  面板单独一张「目录识别规则」卡，用自然语言列出每种方法认哪些目录名 / 辅助文件 / 后缀。
+  理由（用户原话）：「用我们自己的知识库架构创建的，所以修改识别条件，其实没得用。」
+
+### 新增
+- **闸门分层**：像 AGENTS.md 那样「项目一份，根目录有一份总的分层的，并且跟项目的是一致的」——
+  `index.js` 的 `globalArch()`/`archInfo()` 返回 `commonGates`（根目录总表 `DEFAULT_GATES`）；
+  面板把生效清单按 `source` 拆成「通用闸门（根目录总表，与项目一致 · 只读）」和
+  「本区自定义闸门（`docs.gates.add` · 可编辑）」，后者还能在面板新增自定义闸门
+  （`gate-set` 写 `docs.gates.add`）。通用闸门只展示 `pass`，不给编辑框。
+- **`lib/injections.js`**：只读有界展示全局注入——`~/.dsh/AGENTS.md`（前 1200 字节）、
+  `~/.dsh/skills/*/SKILL.md` 的 frontmatter（上限 64 个、每个 4096 字节）、各工作区自己的
+  `AGENTS.md`（前 320 字节）。全部 `lstat` 必须常规文件（软链/FIFO 不跟随）、定长 `readSync`，
+  不整份读入。`globalArch()`/`archInfo()` 返回 `injections`，面板只读卡展示——用户点出
+  「这里的调整，都能影响实际的项目」，所以只展示不代改。
+- `test/config.test.js` 增加失败测试「fingerprints 是只读识别规则——写盘时被强制回填内置值」
+  （含直接手写 config.json 带假规则的绕过尝试）。
+
+### 测试
+- `npm test` → **227 tests / 227 pass / 0 fail / 204ms**（0.11.0 是 222，0.11.1 初版 223）。
+- `node --check` client.js / index.js / lib/*.js / lib/*.mjs 全绿；`injectionBoard()` 对真实机器冒烟通过。
+- 新增 `test/security-0.11.test.js`（4 条）：无上下文安全评审 agent-3 的 V2/V3/V5 回归，先写红再修。
+
+### 安全修复（无上下文评审 agent-3）
+- **V2 同步阻塞 / 坏规则**：`fingerprint.js` 的 `scanTree` 原先只在 walk 入口查 `MAX_DIRS`，
+  单个目录里上千子目录会被一次循环全 push（实测回面板 801 条、巨型工作区同步扫全树）；
+  规则里 `exts:[null,{}]` 会让 `e.startsWith` 抛 TypeError 把 `archInfo` 打成 400。
+  修为：dirs/files 在**每次 push 时**查上限、规则上限 32 条 / 每数组 64 项 / 每项 120 字、
+  进循环前统一 `strArray()` 清洗（非字符串/超长/越界一律丢，不抛）、`structure` 回面板也截 ≤600。
+- **V3 人审令牌从请求体注入**：`route.js` 原把 `body.approvedHash`（任意合法 16 位 hex）
+  透传 `runGate → runCli → DSH_GATE_APPROVED` env，绕过「approve 只能由人在真终端执行」的封禁
+  （hash 只是脚本 sha256 前 16 位、可从脚本算出，不是秘密）。修为三层都不再从请求体接收令牌：
+  route 不读 `body.approvedHash`、`runGate` 去掉第 5 参、`runCli` 不再构造带令牌的 env；
+  `test/route.test.js` 的旧断言「合法 hex 会被转发」改为「任何形状都不转发」。
+- **V5 写盘 TOCTOU**：`writeGlobalArch()` 原用字面 `dir`/`target` 做 lstat/open/rename，
+  与 realpath 校验之间可被换软链接。修为解析出 `realDir` 后，tmp/target/lstat/rename 全部锚定
+  `realDir`，不再引用可能被替换的字面路径。
+- **V1 / V4 明确不改**：V1（三门守卫只验网络形状、本地任意进程可抵达写口）= 已知 M3，
+  需宿主侧会话 token/nonce，插件层做不出真授权，不假装修好；V4（`enabled` 恒 true 依赖宿主
+  approval/policy 降级）经评审确认方向是 fail-closed，且本就该由宿主决定。
+
+### 已知未处理
+- M3 / 评审 V1（面板路由只验网络形状、不验调用者身份，本地任意进程可抵达写口）仍需宿主侧方案，本版未动；V3 的「请求体注入令牌」已封堵，但「谁在调这个面板」仍归宿主。
+- 盘上 0.11.1 生效需要重启 dsh-web（进程内仍是旧版）；重启按 dsh-dev 规范延时执行。
+- 三个闸门脚本仍待人审：`docs-index-sync` `d034fb08178e5254` /
+  `plugin-manifest` `436452aad5f01287` / `verdict-reflow` `725606543d9b31a7`；
+  agent 不得自行 `approve`。
+
+## 0.11.0 — 2026-12-06
+
+把「全局架构层」补齐，并删掉与宿主重复的第二套人审开关（用户 m01814 / m01846 / m02023，D-38）。
+这一版回答三件事：**哪些是共享的、插件之间怎么联动、剩下的每区自己定什么**。
+
+### 行为变更（破坏性）
+- **删除重复的「交付动作人审提醒」**：DSH 宿主原生就有 `approval/policy`（ask/never）+
+  `tools/pre-execute` 的 ask 承载机制；插件再开第二套 `askEnabled` 开关（面板 toggle + `set`
+  action + `lib/config.js` 的 `state.json` + 收尾三件死代码）会造出「面板显示关、宿主仍弹窗」
+  的判断分叉。0.11.0 起人审开关只归宿主，插件恒定做判定——**验证闭环完整保留**：
+  `evaluateAsk` 壳 / `verdicts.js` / `verify-md.mjs` / `runner.mjs` / 外部 `dsh-gate` CLI 一行未删。
+- **多一层目录 = 全局架构层**：`~/.dsh/dsh-governance/architecture/config.json`（本机一份、
+  全项目共用、面板可读可改）集中各工作区里重复且不可更改的内容——插件联动配合
+  （`cooperation`）、本插件的缝合定位（`stitch`）、闸门验收通过条件（`gatePasses`）、
+  目录指纹规则（`fingerprints`）。写盘复用 H1 同款围栏（目标文件 lstat 必须常规文件、
+  同目录原子 rename、0600）。**改这里＝改所有区看到的说明，不改任何区的判定结果**。
+- **`lib/config.js` 退役**：不再 export 任何函数，只留说明文档。旧 `state.json` 不再被读写。
+
+### 新增
+- **`lib/global-arch.js`**：`DEFAULT_ARCH`（6 条 cooperation + stitch + 3 条 gatePasses +
+  6 条通用目录指纹规则）、`readGlobalArch()`（无文件给内置默认）、`writeGlobalArch()`（自由 JSON，
+  顶层允许增删，坏形状段落退回默认）、`archDisplayPath()`。
+- **`lib/fingerprint.js`**：只读「声明 vs 实况」体检。按 m02023「知识库都有目录分级，
+  模板用各知识库认同的通用型架构，要求不必严格」——扫工作区两层目录树、用中英文通用目录名
+  关键字宽松识别，一目录只归最具体关键字，有命中就给 best guess（证据少标 weak），
+  纯 `exists/readdir` 零写盘；**声明永远优先，指纹只提示 `mismatch`，绝不改写 `docs.method`**。
+- **闸门「验收通过条件」可在页面修改**：`cleanGateEntry` 放行 `pass` 描述文字（≤2000 字），
+  `setGatePass` 把 `{name,script,pass,why}` 写进本区 `docs.gates.add`（复用 `writeProjectScheme`
+  全部围栏），`archInfo` 返回 `effectiveGates` 带 `script/pass/why` 给面板编辑卡。
+  pass 是给人看的说明、判定路径不读它；改脚本路径会让人审 hash 失效，需重跑 `dsh-gate approve`。
+- **四个新 route action**：`global` / `global-set` / `gate-set` / `fingerprint`，同样不收请求体路径。
+- `client.js` 重排：左列顶部「全局架构层」节点；新增「插件联动配合 + 缝合定位 + 可编辑 JSON」
+  卡、「目录指纹：声明 vs 实况」卡、「验收通过条件可编辑」闸门卡；删除人审 toggle 卡。
+  工作区视图与全局视图互不串扰，`effectiveGates` 里清单外闸门仍可手动跑。
+- `index.js` 的 `archInfo` 增加 `effectiveGates`（连 script/pass 一起给面板）；`VERSION=0.11.0`。
+
+### 测试
+- 新增 `test/fingerprint.test.js`（10 条：四象限/KCS/故事圣经/英文别名/宽松 best guess/
+  目录只归最具体关键字/越界特征/无效根/mismatch 不改写声明/文案）。
+- 新增 `test/global-route.test.js`（14 条：global/global-set/gate-set/fingerprint 入参校验、
+  不收请求体路径、能力缺位 503、非对象拒、旧 `set` 动作 400）。
+- 改写 `test/policy.test.js` / `test/apply.test.js` / `test/apply-route.test.js` /
+  `test/route.test.js` / `test/route-hardening.test.js` / `test/scheme-wiring.test.js` /
+  `test/config.test.js`（改测全局架构层写盘围栏）。
+- `npm test` → **222 tests / 222 pass / 0 fail**。
+
+### 已知未处理
+- M3：面板路由没有调用方鉴权（同源 + 回环 + JSON 已挡，但「哪个本机进程」不区分）；
+  需宿主侧提供鉴权原语，不自行造。
+- 进程内仍是重启前的版本，`dsh-governance` 需延时重启才见 0.11.0（重启会换 UI token）。
+- 三个闸门脚本仍待人审：`docs-index-sync` `d034fb08178e5254` / `plugin-manifest`
+  `436452aad5f01287` / `verdict-reflow` `725606543d9b31a7`；agent 不得自行 approve。
+
+## 0.10.0 — 2026-12-06
+
+把面板从「每区勾选能力」彻底改成**项目整体架构看板**（用户 m01099 / m01214 两轮反馈，D-37）。
+这是行为变更：旧的「勾选即写入本项目」交互被移除，取而代之的是「首次搭建选预设 → 锁定 → 之后派任务整理」。
+
+### 行为变更（破坏性）
+- **架构只在第一次搭建时可写**：`architectureState(root)` 用两个信号判定锁定——
+  `~/.dsh/sessions/<projectKey(cwd)>/` 里有会话目录，或 `agent/workflow.json` + `VERIFY.md`
+  骨架已搭完。任一成立即 `locked:true`，面板不再提供任何写盘按钮。
+- **锁定后改架构的唯一路径是派发 taskboard 任务**：`POST /dsh-taskboard/tasks` 派一条
+  `整理文档架构 → <预设>` 的 backlog 任务到该区（`lib/arch-board.js` 生成 title/prompt/checklist）。
+  任务正文只让被派发会话改本区文件，明确禁止跨区写、改全局配置、重启服务。
+- **新建工作区移到面板**：`arch-new` 调宿主 `workspaceRegistry.create(path,title)`，
+  路径围栏限定在家目录内的真实目录（`validateNewWorkspacePath`）。只注册，不搭骨架。
+- **首次搭建 = init 前移到面板**：`arch-apply` 三件原子动作——写 `agent/workflow.json`
+  （复用 `writeProjectScheme` 的 H1 围栏）→ spawn 共享 CLI `dsh-gate init`（幂等补 VERIFY.md
+  与 `agent/`）→ `scaffoldEntry` 生成文档入口桩。插件仍只调用 CLI、不实现判定（D-36 分层）。
+
+### 新增
+- **六个预设模板**：`schemes/presets/{full,minimal,kcs,story-bible,sop,freeform}.json`，
+  每个带 `label`/`description`/`docs.{method,entry}`，面板从文件读取、不在前端写死。
+- `lib/architecture.js`：`projectKey`（逐字复刻宿主会话目录编码）、`countSessions`、
+  `architectureState`、`skeletonState`、`validateNewWorkspacePath`、`scaffoldEntry`。
+- `lib/plugins.js`：读 profile 的 34 个依赖 + `cordis.patch.yml` 的 disabled 项 +
+  `pnpm-workspace.yaml` 的 patchedDependencies，分类出 11 个工作流相关插件，并回答
+  「能不能按工作区启用插件」= **不能**（loader 进程级）与「配置由谁定」= 三个文件都由人写。
+- `lib/arch-board.js`：`canDispatch` / `canApplyArchitecture` / `buildReorgTask` 纯逻辑。
+- `client.js` 重写为四块：本区架构（首次搭建/派发整理）、共享设施（只读）、
+  工作流三方插件（只读，含停用/补丁/link: 调整与配置来源）、本区闸门。
+- 四个新 route action：`arch` / `arch-new` / `arch-apply` / `arch-dispatch`。
+  请求体**不接受 root/path**（除 arch-new 的 path 交 api 侧围栏），根一律由台账解析。
+
+### 规模调整（用户 m01099「压测调的太高了，这个只是我自己个人使用的项目」）
+- `lib/verify-md.mjs`：`MAX_VERDICT_BYTES` 256KB→32KB、`MAX_VERDICT_SCAN` 200→40；
+  `lib/scheme.mjs`：`MAX_SCHEME_BYTES` 256KB→32KB。
+  lstat/常规文件守卫一律保留（那是真安全，与规模无关）。
+
+### 测试
+- 新增 `test/architecture.test.js`（会话探测/锁定/路径围栏/入口桩/任务正文）与
+  `test/arch-route.test.js`（四个 action 的入参校验与「不透传请求体路径」）。
+- **先写失败测试再修**：`scaffoldEntry` 的软链接用例当场揪出 H1 同源漏洞——
+  原判 `isFile()||isDirectory()` 会漏掉软链接、`renameSync` 把软链替掉。
+  改为「lstat 成功即视为已存在，一律保留不跟随」。
+- `npm test` → **206 tests / 206 pass / 0 fail**。
+
+### 已知未处理
+- M3（面板路由无调用方鉴权、`approvedHash` 来自请求体）仍待宿主侧方案；
+- 进程内版本要重启 dsh-web 才更新；三个闸门脚本待人审（agent 不得自行 approve）。
+
+## 0.9.2 — 2026-12-06
+
+无上下文安全评审（`subagent sec-review`，20 分钟 / 81 次 bash 实复现）报出 3 HIGH / 4 MED / 6 LOW。
+本版本按「报出的洞先写失败测试」逐条处置，回归测试落在 `test/security.test.js`。
+
+### 安全修复（HIGH）
+- **H1 写盘可被符号链接劫持**（`lib/scheme.mjs`）：`writeProjectScheme` 原先只对 `root` 与 `agent/`
+  目录做 `realpath`，**目标文件本身从不 lstat**。agent 自己 `ln -s` 一个 `agent/workflow.json`
+  指向区外任意 `.json`，写盘就跟着写出去（实测把全局 `schemes/default.json` 改掉了）。
+  修复：落盘前对目标文件 lstat（非普通文件一律拒绝，ENOENT 放行）+ 同目录临时文件
+  `openSync(…, 'wx')` → `renameSync` 原子替换。
+- **H2 自签 verdict 可静音交付 ask**（`lib/verify-md.mjs`）：判定只看形状与 `criteriaHash`，
+  而 hash 谁都能算；`agent/gate-approvals.json` 与 CLI 的 TTY 人审**从未被读取**。
+  修复：`isVerdictUsableAt` 增加人审校验——闸门必须在 `gate-approvals.json` 里有记录，
+  且记录里的 hash 与当前脚本一致。`readApprovals` 上移到 `verify-md.mjs`（唯一口径），
+  `cli-status.mjs` 只做转出。
+- **H3 判定根可被 agent 挪走**（`index.js`）：`resolveExecCwd` 对绝对 `workdir` 原样采用，
+  且完全不看命令里的 `git -C <dir>`。修复：解析 `git -C` 目标（取不到才回落会话根），
+  误解析只会让判定更严，不会放松。
+
+### 安全修复（MEDIUM / LOW）
+- **M1 同步读盘可被 FIFO 卡死**：`readJson` / `readGates` / `readApprovals` 增加「常规文件」守卫
+  （实测旧实现读 FIFO 会让宿主事件循环永久阻塞，node 被 124 杀掉）。
+- **M2 verdict 目录无上限**：`verdictTimes` 只扫最近 200 个（按 mtime），免 ask 只关心 6 小时窗口，
+  历史条目不可能改变判定（实测 20000 个文件曾让单次判定阻塞 403ms）。
+- **M4 项目文件可被符号链接冒充**：`readProjectScheme` 对非普通文件 fail-closed（`broken: true`）。
+- **L3 `docs.gates` 只有声明没有消费者**：这是 0.9.1 自己的洞——算出生效清单、面板也画了，
+  但没有任何判定路径读它。修复：`checkDocs` 现在校验「脚本在本区存在」+「VERIFY.md 已声明」，
+  并把清单外闸门标成提示。**该检查一上线就在本仓抓出真欠账**（`verdict-reflow` 被误登记为带参型，
+  从未被 `dsh-gate gate` 跑过），已修 VERIFY.md。
+
+### 测试
+- 新增 `test/security.test.js`（9 条，H1×3 / M1×1 / M4×1 / H2×2 / H3×2）。
+- 既有 fixture 补 `gate-approvals.json`（H2 之后「合格 verdict」多一个必要条件）。
+- **175 pass / 0 fail**。
+
+### 已知未处理
+- M3（面板路由无调用方鉴权 / `approvedHash` 来自请求体）：需要宿主侧方案，本版本未动。
+- L1 / L2 / L4 / L5 / L6 为低危或死代码，记录在 `agent/记忆回流.md` 待排期。
+
+## 0.9.1 — 2026-12-06
+
+### 新增
+- `DEFAULT_GATES`：**闸门清单的全局默认结构**（`docs-index-sync` / `verdict-reflow`）。项目只能在
+  `agent/workflow.json` 的 `docs.gates` 里 `add` / `remove`，不能整份替换——对应「预设闸门其实是默认结构」这条拍板。
+- `resolveGates({globalDocs, projectDocs})`：返回 `{base, effective}`，每条带 `source`（default / global / project）。
+- `DOC_METHODS` 每项补 `unit` / `index` / `breaks` 三把尺子（管理单元 / 靠什么检索 / 哪种规模会失效），
+  面板与文档共用同一份事实。
+- 面板：文档方法卡展示三把尺子；闸门卡新增只读「全局默认」块（生效条数 / 被移除 / 本项目新增）。
+
+### 修复
+- **设置面板不能滚动**：宿主把主面板塞进 `overflow:hidden` 的 centerCol 且不给滚动条，
+  `.govx-page` 自己必须 `overflow-y:auto`（对照 dsh-taskboard `.dsh-atb-panel-root` 同做法）。
+
+### 行为变更
+- `presets` 语义收窄为「搬运模板（方法 + 入口 + 闸门增删）」，不再是架构层；不套预设 = 继承全局默认结构。
+
+### 测试
+- 162 pass / 0 fail（新增 4 条：三把尺子齐全、默认闸门继承与增删、移除不存在项记 problem、写 `docs.gates` 的围栏）。
+
+## 0.9.0 (2026-12-06) — 架构纠偏：共享设施不是开关
+
+用户否定了 0.8.x 的核心模型（原话见 LEDGER D-34）：
+
+> 「记忆体，wiki，CLI，等这些都是全部项目共享的。每个项目要实现的，是文档的搭建方式。
+>   也可以说，每个项目的文档，该以什么样的知识库方法去搭建。」
+
+上一版把 `verification` / `planning` / `memory` / `taskboard` / `web-search` 做成「每个工作区 × 每项能力」的勾选框。
+这是错的：**本机一份的东西被做成了可以按区关掉的开关**。一个区声明 `verification: false`，
+交付前的验证追问就消失了 —— 恰好是「不能说大模型做好了，就做好了」要防的那件事。
+
+### 破坏性变更（不向后兼容旧方案文件）
+
+- `CAPABILITIES` 删除，换成分开的两段：
+  - `SHARED`（五项只读探针）：记忆体 / Wiki 规则 / 验证 CLI / 任务看板 / 联网检索。
+    **不参与三层合并、不可写盘、面板没有勾选框**——它们换到哪个项目都是同一份。
+  - `DOC_METHODS`（六种知识库方法）：`diataxis` / `kcs` / `story-bible` / `code-as-truth` / `sop` / `freeform`。
+- 项目方案文件换形状：旧 `{"capabilities":{...}}` **完全失效**（读到也不认），新形状是
+  `{"version":1,"scheme":<预设名>,"docs":{"method":"<枚举 id>","entry":"<文档入口>","notes":"..."}}`。
+- 三层合并（全局 ← 预设 ← 项目）现在**只作用于 `docs` 段**，且返回 `docsSource` 说明方法来自哪层。
+- `tools/pre-execute`：**删掉**「按本区方案读 `verification.enabled` 决定是否跳过验证 ask」的逻辑。
+  共享设施关不掉；本区有没有 `VERIFY.md` 只影响欠账提示。
+
+### 新增
+
+- `checkShared()`：五项共享设施的只读体检（在位/缺失 + 该补什么）。
+- `checkDocs(root, resolved)`：只算差——没声明方法**不算欠账**（方法要人定，不该由插件替它选）；
+  声明了 `entry` 但文件不在**算欠账**；方法本身**不校验目录结构**（不同项目方法不同，
+  不能拿一套目录形状套所有区）。
+- `writeProjectScheme` 只写 `docs` 与 `scheme`；`docs.method` 走枚举白名单，
+  未知键/类型错误一律拒绝且盘上不变。安全围栏（绝对路径、真实路径二次校验）全部保留。
+- 面板三卡重排：**共享设施（只读体检）** / **本项目的文档搭建方式（方法下拉 + 入口输入）** / **本区闸门与 verdict**。
+
+### 测试
+
+- 160 → **158**（旧的能力矩阵用例被纠偏后的语义用例替换）。
+- 新增纠偏核心断言：**旧形状的 `{"capabilities":{"verification":{"enabled":false}}}` 不再能静音验证**。
+
+### 全局方案文件
+
+- `~/.dsh/dsh-governance/schemes/default.json` → `{"docs":{"method":"freeform"}}`（只给方法默认值）。
+- `presets/full.json` → `diataxis` + `docs/README.md`；`presets/minimal.json` → `code-as-truth` + `README.md`。
+
+## 0.8.2 (2026-12-06) — H2 修复曾被宿主代理静默挡掉
+
+0.8.1 的 H2 修复**在生产里不存在**。这条比它要修的那个洞更值得记：测试全绿、进程 0.8.1，
+而修复本身从没执行过。
+
+### 修复
+- `resolveExecCwd` 改为经 `ctx.reflect.get('workingDirectory', false)` 取活投影
+  （与探测 `webServer` 同姿势），不再直接读 `ctx.workingDirectory`。
+  原因：宿主 `ctx` 是 Proxy，**未在 `inject` 里声明**的服务读一次就抛
+  `cannot get property "workingDirectory" without inject`（`cordis/lib/index.js:1257`）。
+  0.8.1 里那句读被 `try/catch` 包着，抛了就静默回落冻住的 `header.cwd` ——
+  也就是 H2 想修的那个行为原样保留，还多了一层「以为修过了」的掩护。
+  本插件不声明 `inject`（声明会把 `apply` 推迟到服务就绪），所以必须走 reflect。
+
+### 测试
+- `test/root-drift.test.js` 新增「宿主 Proxy 形状」用例：ctx 换成未声明即抛的 Proxy，
+  断言仍跟随活投影。原有用例用普通对象喂服务，**永远不触发那条 catch**
+  —— 这是假绿的形状：拿不会抛的对象，测一个会抛的代理。
+- 测试 160 → 161 全绿。该用例在修复前红（`'allow' !== 'ask'`），修复后绿。
+
+## 0.8.1 (2026-12-06) — 安全评审高危项修复
+
+无安全评审就没有这版。评审（无上下文 subagent 只读代码）报出两条高危，都直接打在
+本插件的立论上：插件侧的判定必须是**程序可验**的，不能靠 agent 的自觉。
+
+### 破坏性 / 行为变更
+- **verdict 免 ask 的口径加严**（评审 H1）：原先只验 `pass === true` + `startedAt` 可解析，
+  于是 `dsh-gate init` 之后 agent 手写一行 `agent/verdicts/x.json = {"pass":true,"startedAt":"<now>"}`
+  就能把整个验证闭环永久关掉。现在必须与 CLI `cmdVerify` 同口径：
+  `gate` 字符串 + `exit === 0` + `criteriaHash` 16 位十六进制 + 闸门在 `VERIFY.md` 里声明过
+  + `criteriaHash` 等于**当前**脚本 hash（脚本一改旧 verdict 立即失效）。
+- **判定根改用活投影**（评审 H2）：`exec.agent.session.header.cwd` 是会话创建时冻结的元数据。
+  现在优先取 `ctx.workingDirectory.get(session)`；若是 bash 类工具且自带 `workdir`，按宿主
+  `resolveWorkdir` 同口径（绝对路径直用 / 相对路径拼会话根）以它为准。修掉「在已验证的 A 区把
+  交付动作执行到未验证的 B 区却被判成 A 区合格」。
+- `dsh-gate approve` 要求**真终端**（评审 M1）：`process.stdin.isTTY !== true` 一律 exit 1。
+  agent 的 bash 工具、管道、脚本不能再自批。文本层面仍可伪造 TTY（`script -qec`），
+  真正的边界是「人不给 approve」——这道闸是让正常路径上必须有人的一步，并在拒绝时留下语义。
+
+### 修复
+- `lib/cli-status.mjs` 的 `SCRIPT_EXTS` 去掉 `.cjs`（评审 M3）：面板认、CLI 不认 = 两套判定。
+- `writeProjectScheme` 落盘前用 `realpathSync` 复验（评审 M2）：`<root>/agent` 是区外软链接时拒绝写。
+- `peerIsLoopback` 由 fail-open 改 fail-closed（评审 L2）：拿不到 `remoteAddress` 一律 403。
+- `resolveScheme`/`readJson` 加 256 KB 读取上限（评审 L4）：钩子在每次工具调用时同步跑，不能同步 DoS。
+- `cmdAudit` 认 `DSH_HOME`（评审 L3），与插件侧一致；测试沙盒不再读真实台账。
+- `lib/runner.mjs` 的 `ACTIONS` 移除 `approve`（评审 L5）：与路由 `GATE_ACTIONS` 对齐，
+  避免以后改路由时把「从 GUI 自批」漏出来。
+
+### 测试
+- 160 项全绿（原 144 + verdict-hardening 5 + root-drift 4 + parity 2 + 各回归锚点 5）。
+- 新增 `test/verdict-hardening.test.js`（H1 主洞、hash 失效、未声明闸门名、`pass` 与 `exit` 矛盾、
+  正例不被误伤）与 `test/root-drift.test.js`（活投影、workdir、无投影时回落 header）。
+- 新增 `test/parity.test.js`：把同一批 verdict 喂插件与 CLI 两份 `verify-md.mjs`，要求判决完全一致——
+  两份实现漂移正是「插件认为合格、CLI 认为不合格」这类分叉的形状。CLI 不在本机时跳过。
+- `dsh-gate` CLI 38 PASS（原 30）：新增「非 TTY 拒绝 approve」三条 + 台账存在但无本区时 audit 拒绝。
+
+
+## 0.8.0 (2026-12-06) — 从「验证门禁」改成「工作流方案」
+
+### 破坏性 / 行为变更（定位重写）
+- 用户定调：「这个不是验证门禁，而是整合所有要用到的插件，搭建工作流。每个工作区，
+  可以用不同的方案。可以自定义方案，也可以有预设的方案……信息分为全局的，也能分为项目自己的。」
+  验证闭环从**面板主体**降为**其中一项能力**（`verification`）。
+- 侧栏标签「验证门禁」→ **「工作流方案」**（`sidebar.panellist` 的 `label()`）。
+- 面板主体重写为 **工作区 × 方案矩阵**：左列 12 个工作区（名字 + 「方案名 · N 项未兑现」），
+  右侧该区的方案来源、能力清单、检查结果、闸门清单。
+
+### 新增
+- `lib/scheme.mjs`：声明式方案内核（纯函数，不碰网、不 spawn）。
+  - `CAPABILITIES` 5 项：`verification`（要 `VERIFY.md`）、`planning`（要 `agent/plans/`）、
+    `memory`（要 `agent/记忆回流.md`）、`taskboard` / `web-search`（标 `global: true`，进程级能力不随区变化）。
+  - `resolveScheme(root)` 三层合并 **全局默认 ← preset ← 项目**，逐键记 `sources`（`global` / `project` / `preset:<name>` / `undeclared`）。
+  - `checkScheme()` 只算「声明 vs 实况」的差，**不改文件**；未声明的能力一律算通过（不替人决定）。
+  - `writeProjectScheme({root, patch})` 只写项目 `agent/workflow.json` 的 `capabilities` / `scheme` 两键；
+    围栏：根必须绝对路径且存在、目标必须在根内（`relative` 不含 `..`）、未知能力键拒绝。
+- 预设方案文件：`$DSH_HOME/dsh-governance/schemes/default.json`（全局默认，5 项全开）、
+  `presets/minimal.json`（只 verification）、`presets/full.json`（全开）。
+- 接口：`POST {action:'scheme', workspaceId}`（矩阵 + 该区方案，未选区也回 matrix，200）、
+  `POST {action:'scheme-set', workspaceId, patch}`（只透传 workspaceId + patch，**不透传请求体里的路径**）。
+- `test/scheme.test.js` 19 项 + `test/scheme-wiring.test.js` 5 项（声明→ask 的接线是真在跑）+ `test/route.test.js` 追加 5 项。
+
+### 修复
+- 面板写盘根**只能从宿主台账按 workspaceId 查**（`api.setProjectScheme`），
+  不接受请求体给 root——与 `runGate` 的 H1 修复同一原则。
+- 渲染期 `state.phase` 为 `loading`/`error` 时提前返回，避免旧代码路径把未定义变量带进 JSX。
+
+### 测试
+- 144 项全绿（原 115 + scheme 19 + route 5 + wiring 5）。
+
+> 0.8.1 起为 158 项（见上）。
+
+
+## 0.7.0 (2026-12-06) — 面板挂到外面 + 验证闭环控制台
+
+### 破坏性 / 行为变更（分层重构）
+- **插件不再实现验证闭环判定**：删除 `lib/gate.mjs`，改为 `lib/runner.mjs` 只 spawn CLI 子进程（`execFile`，异步）。
+  用户拍板：「插件调 CLI，但只调不实现……如果 CLI 必须存在，那么 CLI 部分就承担更多的内容。」
+  判定层回归 CLI（`~/src/dsh-gate/lib-gate.mjs`），插件只是触发层。
+- 去掉 `spawnSync`：原来跑闸会**同步阻塞宿主事件循环最长 120 秒**（评审 P1），现在异步执行，GUI 不卡。
+- `runGate` 变 async；路由 `await` 它。子命令白名单增 `approve`。
+- `gateRoot` 缺省值从 `process.cwd()`（dsh-web 启动目录，不是任何用户工作区）改为 **null → 拒绝**；
+  根只能来自：会话 cwd / `workspaceId` 查宿主台账 / 显式 `gateRoot`（评审 H1）。
+
+### 修复（2026-12-06 两轮安全评审）
+- **H2** `script=<绝对路径>` 逃生口删除；`resolveInRoot` 增加 `realpathSync` 二次校验，堵住「工作区内软链接指向外部脚本」。
+- **M1** `plan`/`verify` 路径围栏（拒绝对路径、`verify` 必须在 `agent/verdicts/` 下）；`plan` 不再回显退役约束原文（只报第 N 条）。
+- **M2** `audit --all` 插件侧默认拒绝（需 `config.allowAuditAll===true`）；输出只给工作区目录名不给绝对路径。
+- 低危：Host 空串不再算回环；`cmdVerify` 坏 JSON 走红灯不再抛异常（跑在宿主进程里）。
+- 闸门名限定 `^[A-Za-z][A-Za-z0-9_-]*（会被拼进 verdict 文件名）。
+- 判定口径统一到 `lib/verify-md.mjs`：`readGates`/`verdictTimes`/`isQualifiedVerdict` 只有一份实现，
+  `pass: 1` 这类伪造 verdict 在 ask 侧与 audit 侧口径一致。
+
+### 新增（人审闸）
+- 闸门脚本首次执行需人审 hash：CLI `dsh-gate approve <name>` 写入 `agent/gate-approvals.json`，
+  执行时须带 `DSH_GATE_APPROVED=<hash>`，CLI 用 realpath 后重算 hash 比对，脚本改过即红灯。
+- 插件路由**不暴露 approve**（否则通道能自己批准自己）；`approvedHash` 只接受 16 位 hex 并原样转给 CLI。
+
+### 面板（挂到「外面」，2026-12-06 用户要求）
+- 入口从「设置 → 内置插件 → 治理环」移到与 xdpool / mnemon / taskboard 相同的位置：
+  注册 `main`（主视图整页）+ `sidebar.panellist`（左侧栏行，order 70，盾牌+对勾图标）；
+  设置页标签保留，不影响外面入口。
+- 面板由「一个开关」扩成验证闭环控制台：人审提醒开关、本区闸门清单（VERIFY.md）、
+  每个闸门的批准状态与脚本 hash、运行闸门按钮、上次运行输出、提醒规则说明。
+- 新增只读接口 `POST {action:'info', workspaceId}` → `{gates, pending, approved, cli}`；
+  数据来自 `lib/cli-status.mjs`（只读 `agent/gate-approvals.json` 与 VERIFY.md，**不执行任何脚本**），
+  算出的 hash 与 CLI 侧一致（实测 work-flow：`docs-index-sync` d034fb08178e5254、`plugin-manifest` 436452aad5f01287）。
+- **面板永远不能批准自己**：「运行闸门」只在已批准时可用；未批准时按钮是「复制 approve 命令」，
+  只把 `dsh-gate approve <name>` 放进剪贴板，由人自己在终端执行。
+
+### 测试
+- 108 项全绿（原 100 项 + 人审令牌转发 2 + 路由/安全回归）。
+
+
+## 0.4.1 (2026-12-06)
+
+### 变更
+- 修复 `evaluateAsk` 签名不一致：`lib/policy.js` 已新增 `root`/`verifyEnabled`/`now` 参数，但 `index.js` 传参处、README 与调用点需同步核对（签名统一后重启生效）。
+- 提升版本号以便从 `/dsh-governance` 路由的 `version` 字段确认「进程已加载新代码」（盘上新 ≠ 进程新）。
+
+### 测试
+- 100 项全绿。
+
+## 0.4.0 (2026-12-06)
+
+### 变更（新增：验证闭环并入本插件）
+- 并入原独立 CLI `dsh-gate` 的判定语义（`lib/verdicts.js`）：交付动作（`git commit/push`、`dsh-gate`、`taskboard_move→in_review`、`taskboard_execution_report`）触发前检查本工作区。
+  - 无 `VERIFY.md` → ask「先 `dsh-gate init`」；
+  - 有 `VERIFY.md` 但近 6 小时内无合格 verdict（`pass===true` 的 `agent/verdicts/*.json`）→ ask「交付前先跑闸」。
+- 工作区路径取自 `exec.agent.session.header.cwd`；拿不到就不判定（宁漏勿误伤）。
+- 仍是 **ask，不是自动拒绝**：批准即放行，漏匹配只等于没问——与 0.2.0 的哲学一致。
+- 验证闭环判定排在既有三条（高危命令 / 写全局配置 / 收尾三件）**之后**，不遮蔽更高危提醒。
+- 设计动机：用户只想要一个插件承载程序强制约束，不再维护独立 CLI 与插件两套入口。
+
+### 修复
+- 「交付动作」识别从词边界改为**命令位置**（行首、或 `;|&(` 之后），`echo git commit`、`grep "git commit"` 不再误判；支持 `sudo`/`env`/`FOO=1` 前缀。
+
+### 测试
+- **100 项全绿**（原 75 + `test/verdicts.test.js` 20 + policy 接入 5）。
+- 沙盒测试在 `os.tmpdir()` 造工作区，不碰真实区。
+
 ## 0.3.3 (2026-12-04)
 
 ### 修复

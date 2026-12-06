@@ -1,9 +1,21 @@
 {
   "name": "dsh-governance",
-  "version": "0.3.3",
-  "private": true,
+  "version": "0.12.0",
+  "private": false,
   "type": "module",
-  "description": "治理环结构强制层：高危操作升级人审（tools/pre-execute 返回 ask），带设置面板开关；无自动拒绝、无 verdict、无自签风险。",
+  "description": "项目整体架构看板：共享设施（记忆体/Wiki/CLI/看板/插件联动）全局只读，每个项目只声明文档按哪套知识库方法搭；首次搭建选预设、跑过会话即锁定，之后派发整理任务。验证闭环走独立 dsh-gate CLI，插件只 spawn 与弹 ask，不重复实现判定。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mirror18/dsh-governance.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "governance",
+    "workflow",
+    "verification"
+  ],
+  "author": "Mirror18",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -16,16 +28,12 @@
     "index.js",
     "client.js",
     "lib",
-    "cordis.patch.yml",
     "locale",
     "icon.svg",
     "README.md",
     "CHANGELOG.md"
   ],
   "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
     "client": {
       "platform": "web",
       "inject": [
