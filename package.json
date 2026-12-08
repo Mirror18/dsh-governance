@@ -1,6 +1,6 @@
 {
   "name": "dsh-governance",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "private": false,
   "type": "module",
   "description": "项目整体架构看板：共享设施（记忆体/Wiki/CLI/看板/插件联动）全局只读，每个项目只声明文档按哪套知识库方法搭；首次搭建选预设、跑过会话即锁定，之后派发整理任务。验证闭环走独立 dsh-gate CLI，插件只 spawn 与弹 ask，不重复实现判定。",

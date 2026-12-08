@@ -44,7 +44,8 @@ import { prepareCrossWorkspaceTaskEnvelope } from './lib/services/cross-task-dis
 
 export const name = 'dsh-governance'
 
-const VERSION = '0.11.1'
+// 运行时版本与 package.json 同一份，避免面板 getStatus 停在旧号（0.12.0 发布时漏改过一次）。
+const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 /**
  * 面板数据源：本区闸门清单 + 待审 hash + 已批准记录。

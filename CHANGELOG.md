@@ -1,3 +1,20 @@
+## 0.12.1 — 2026-12-08
+
+把 0.12 协同层的闸门声明、verdict 形状和记忆回流锚点对齐到既有判据，并补上写盘与子进程超时的围栏。运行时版本改为读 `package.json`，面板不再停在 0.11.1。
+
+### 修复
+- **verdict 形状**：`getWorkspaceVerdicts` 只认 `verdict: "PASS"|"FAIL"`。CLI 实际写的是 `pass` + `exit`，真实闸门结果在流水线里全部变成 UNKNOWN，健康度一直显示「近 6 小时无合格 verdict」。现在与 `pass===true && exit===0` / `pass===false` 或非 0 `exit` 同一口径，并带上 `outputTail` 里的 FAIL 行。
+- **VERIFY.md 声明**：`getPipelineStatus`、`matchTaskGates`、`listWorkspaceGates`、跨区任务信封和记忆种子原先用反引号散文抽闸门名，读不到本仓这种 `name: agent/gates/foo.mjs`。改为走 `readGates` / `collectDeclaredGateNames`（散文里的 `` `dsh-gate gate <name>` `` 仍收录）。`saveCustomGate` 追加的也是这行声明，不再写闸门认不出的 `` `name` `` 清单；同名不重复追加。
+- **回流锚点**：`autoReflowFailure` 改写行首 `## <gate>@<startedAt>`，正文含症状 / 原因 / 修正，`verdict-reflow` 能直接转绿。`getReflowSummary` 同时数 `##` 与旧的 `###`，已经按正式锚点回流的红灯不再被健康度当成未回流。
+- **写盘围栏**：`safeWriteInRoot` 把临时文件和目标锚定到父目录的 realpath，已存在的符号链接、目录、FIFO 一律拒绝。更新 `VERIFY.md` 与记忆回流前先要求目标是普通文件，避免 `writeFileSync` 跟随软链接写出工作区。
+- **跑闸超时**：`executeGateViaCli` 传给 `spawn` 的 `timeout` 不会生效（那是 `exec` 的选项）。现在自行计时，超时对整个进程组 `SIGKILL`（只杀外壳时，孙进程会占着管道把请求挂到自己退出），并截断过长的 stdout/stderr。
+- **文档索引**：`docs-index-sync` 原先对 `事件簿.md`、`记忆实现对比-2026-12-03.md`、`升级后兼容复核.md` 报未收录。三篇补进本层 README 与根 README。
+
+### 测试
+- 新增 `test/gate-contract.test.js`；`synergy-hub` / `cross-task` / `memory-governor` / `apply-route` 补回归。
+- `npm test` → **249 tests / 247 pass / 0 fail / 2 skipped**。
+- `node agent/gates/docs-index-sync.mjs`、`node agent/gates/plugin-manifest.mjs`、`node agent/gates/verdict-reflow.mjs`。
+
 ## 0.12.0 — 2026-12-07
 
 准备开源发布（同 dsh-bws 标准）：开源 Apache-2.0 协议，解开交付拦截死锁，补齐全量测试与架构看板。

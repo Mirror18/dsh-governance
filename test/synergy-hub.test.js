@@ -97,3 +97,54 @@ test('synergy-hub: pipeline status, verdicts and auto-reflow', () => {
     rmSync(fakeWs, { recursive: true, force: true })
   }
 })
+
+test('synergy-hub: 认 CLI 的 pass/exit，认 name: path 声明，## 锚点算已回流', () => {
+  const fakeWs = mkdtempSync(join(tmpdir(), 'gov-synergy-cli-'))
+  try {
+    mkdirSync(join(fakeWs, 'agent', 'verdicts'), { recursive: true })
+    writeFileSync(join(fakeWs, 'VERIFY.md'), '## 闸门\ndocs-index-sync: agent/gates/docs-index-sync.mjs\n')
+    writeFileSync(join(fakeWs, 'agent', '记忆回流.md'), [
+      '## docs-index-sync@2026-12-08T00:00:00.000Z',
+      '- 症状：缺索引',
+      '- 原因：README 未收录',
+      '- 修正：补入口后再跑闸',
+      '',
+    ].join('\n'))
+    writeFileSync(join(fakeWs, 'agent', 'verdicts', 'fail.json'), JSON.stringify({
+      gate: 'docs-index-sync',
+      pass: false,
+      exit: 1,
+      startedAt: '2026-12-08T00:00:00.000Z',
+      outputTail: ['FAIL 未收录进根 README'],
+    }))
+    writeFileSync(join(fakeWs, 'agent', 'verdicts', 'pass.json'), JSON.stringify({
+      gate: 'docs-index-sync',
+      pass: true,
+      exit: 0,
+      startedAt: new Date().toISOString(),
+      criteriaHash: '0123456789abcdef',
+    }))
+
+    const summary = getReflowSummary(fakeWs)
+    assert.equal(summary.count, 1)
+    assert.ok(summary.anchors[0].includes('docs-index-sync@'))
+
+    const verdicts = getWorkspaceVerdicts(fakeWs)
+    const byFile = Object.fromEntries(verdicts.map((v) => [v.file, v.verdict]))
+    assert.equal(byFile['fail.json'], 'FAIL')
+    assert.equal(byFile['pass.json'], 'PASS')
+    assert.match(verdicts.find((v) => v.file === 'fail.json').stderr, /FAIL/)
+
+    const status = getPipelineStatus(fakeWs)
+    assert.deepEqual(status.gates.declared, ['docs-index-sync'])
+    assert.equal(status.gates.validPassCount, 1)
+    assert.equal(status.gates.failCount, 1)
+    assert.ok(!status.health.gaps.some((g) => g.includes('未回流')))
+    assert.ok(!status.health.gaps.some((g) => g.includes('未声明任何有效门禁')))
+
+    const matched = matchTaskGates(fakeWs, { title: '更新说明文档' })
+    assert.ok(matched.recommendedGates.includes('docs-index-sync'))
+  } finally {
+    rmSync(fakeWs, { recursive: true, force: true })
+  }
+})

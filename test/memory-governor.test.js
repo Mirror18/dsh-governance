@@ -45,6 +45,22 @@ test('memory-governor: seed generation from workspace files', () => {
   }
 });
 
+test('memory-governor: 正式闸门声明写进记忆种子', () => {
+  const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-ws-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmpWs, 'VERIFY.md'),
+      'docs-index-sync: agent/gates/docs-index-sync.mjs\nplugin-manifest: agent/gates/plugin-manifest.mjs\n',
+      'utf-8'
+    );
+    const seed = generateArchitectureMemorySeed(tmpWs);
+    assert.match(seed, /docs-index-sync/);
+    assert.match(seed, /plugin-manifest/);
+  } finally {
+    fs.rmSync(tmpWs, { recursive: true, force: true });
+  }
+});
+
 test('memory-governor: warmup memory creates files and updates status', () => {
   const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-ws-'));
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-home-'));

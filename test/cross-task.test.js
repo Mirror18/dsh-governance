@@ -44,3 +44,29 @@ test('cross-task-dispatcher: prepare envelope with source and target contracts',
     fs.rmSync(targetWs, { recursive: true, force: true });
   }
 });
+
+test('cross-task-dispatcher: 有 name: path 声明时用闸门名，不把 plan 说明当闸门', () => {
+  const sourceWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-src-ws-'));
+  const targetWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-tgt-ws-'));
+  try {
+    fs.writeFileSync(
+      path.join(targetWs, 'VERIFY.md'),
+      [
+        '## 闸门',
+        'docs-index-sync: agent/gates/docs-index-sync.mjs',
+        '- `dsh-gate plan <plan-file>`',
+      ].join('\n'),
+      'utf-8'
+    );
+    const envelope = prepareCrossWorkspaceTaskEnvelope({
+      sourceWorkspacePath: sourceWs,
+      targetWorkspacePath: targetWs,
+      title: '对齐文档索引',
+    });
+    assert.match(envelope.description, /docs-index-sync/);
+    assert.doesNotMatch(envelope.description, /dsh-gate plan/);
+  } finally {
+    fs.rmSync(sourceWs, { recursive: true, force: true });
+    fs.rmSync(targetWs, { recursive: true, force: true });
+  }
+});

@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { apply, resetHostState } from '../index.js'
+
+const pkgVersion = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version
 
 // 0.11.0：删掉 `set`（askEnabled 开关）与 state.json 持久化。宿主 approval/policy
 // 是唯一人审开关。这些用例改为验收：GET 状态、路由注册/热重载、新动作的守卫。
@@ -72,7 +76,7 @@ test('apply: 注册面板路由，GET 返回版本与挂载状态（不再有 as
     await ctx.state.routes[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
     assert.equal(res.json().ok, true)
-    assert.equal(res.json().version, '0.11.1')
+    assert.equal(res.json().version, pkgVersion)
     assert.equal(res.json().askEnabled, undefined, '插件不再暴露第二个人审开关')
     dispose()
     await rm(dir, { recursive: true, force: true })
@@ -246,7 +250,7 @@ test('I-37: webServer 在 apply 之后才提供时，延迟注入仍挂上面板
     const res = makeRes()
     await registered[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
-    assert.equal(res.json().version, '0.11.1')
+    assert.equal(res.json().version, pkgVersion)
   } finally {
     dispose()
     resetHostState()
