@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -28,7 +29,12 @@ import {
   removeCustomGate,
   saveCustomGate,
 } from '../lib/services/gates.js'
-import { autoReflowFailure } from '../lib/services/synergy-hub.js'
+import {
+  autoReflowFailure,
+  classifyVerdictRecord,
+  getPipelineStatus,
+  getWorkspaceVerdicts,
+} from '../lib/services/synergy-hub.js'
 import { readGates } from '../lib/verify-md.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -110,6 +116,7 @@ test('saveCustomGate：声明写成 readGates 能读的行，软链接 VERIFY.md
   const removed = removeCustomGate(root, 'my-gate')
   assert.equal(removed.ok, true)
   assert.equal(readGates(root)['my-gate'], undefined)
+  assert.equal(existsSync(join(root, 'agent', 'gates', 'my-gate.mjs')), false)
 
   const outside = tmp('gov-verify-out-')
   const secret = join(outside, 'secret.md')
@@ -198,4 +205,98 @@ test('executeGateViaCli：卡住的子进程会被杀掉，成功的脚本能返
   const bad = await executeGateViaCli(root, '../etc', 1000, oksh)
   assert.equal(bad.ok, false)
   assert.equal(bad.exitCode, 2)
+})
+
+test('save/remove：路径不一致时两边都不改；无空格声明能删干净；constructor 能声明', () => {
+  const root = tmp('gov-decl-')
+  writeFileSync(join(root, 'VERIFY.md'), 'my-gate: scripts/my-gate.mjs\n')
+  const mismatch = saveCustomGate(root, 'my-gate', 'console.log(1)\n')
+  assert.equal(mismatch.ok, false)
+  assert.equal(existsSync(join(root, 'agent', 'gates', 'my-gate.mjs')), false)
+  assert.equal(readFileSync(join(root, 'VERIFY.md'), 'utf8'), 'my-gate: scripts/my-gate.mjs\n')
+
+  const tight = tmp('gov-tight-')
+  mkdirSync(join(tight, 'agent', 'gates'), { recursive: true })
+  writeFileSync(join(tight, 'agent', 'gates', 'my-gate.mjs'), 'console.log(1)\n')
+  writeFileSync(join(tight, 'VERIFY.md'), 'my-gate:agent/gates/my-gate.mjs\n')
+  const removed = removeCustomGate(tight, 'my-gate')
+  assert.equal(removed.ok, true)
+  assert.equal(existsSync(join(tight, 'agent', 'gates', 'my-gate.mjs')), false)
+  assert.equal(readGates(tight)['my-gate'], undefined)
+
+  const named = saveCustomGate(root, 'constructor', 'console.log(1)\n')
+  assert.equal(named.ok, true)
+  assert.equal(readGates(root)['constructor'], 'agent/gates/constructor.mjs')
+  assert.match(readFileSync(join(root, 'VERIFY.md'), 'utf8'), /^constructor: agent\/gates\/constructor\.mjs$/m)
+
+  const huge = saveCustomGate(root, 'bigGate', 'x'.repeat(128 * 1024 + 1))
+  assert.equal(huge.ok, false)
+  assert.equal(existsSync(join(root, 'agent', 'gates', 'bigGate.mjs')), false)
+})
+
+test('verdict 展示：CLI 字段压过矛盾的 PASS 字符串，未来时间不算近期，超 32KB 仍可读', () => {
+  assert.equal(classifyVerdictRecord({ verdict: 'PASS', pass: false, exit: 1 }), 'FAIL')
+  const root = tmp('gov-shape-')
+  mkdirSync(join(root, 'agent', 'verdicts'), { recursive: true })
+  writeFileSync(join(root, 'agent', 'verdicts', 'future.json'), JSON.stringify({
+    gate: 'docs-index-sync',
+    pass: true,
+    exit: 0,
+    startedAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  }))
+  writeFileSync(join(root, 'agent', 'verdicts', 'big.json'), JSON.stringify({
+    gate: 'docs-index-sync',
+    pass: false,
+    exit: 1,
+    startedAt: '2026-12-08T03:00:00.000Z',
+    stderr: 'boom',
+    outputTail: ['FAIL from tail', 'x'.repeat(40 * 1024)],
+  }))
+  const verdicts = getWorkspaceVerdicts(root)
+  assert.equal(verdicts.find((v) => v.file === 'big.json').verdict, 'FAIL')
+  assert.match(verdicts.find((v) => v.file === 'big.json').stderr, /boom/)
+  assert.match(verdicts.find((v) => v.file === 'big.json').stderr, /FAIL from tail/)
+  const status = getPipelineStatus(root)
+  assert.equal(status.gates.validPassCount, 0)
+})
+
+test('回流锚点必须是完整的 ## gate@时间，旧 ### 会补上正式锚点', () => {
+  const root = tmp('gov-anchor-')
+  mkdirSync(join(root, 'agent', 'verdicts'), { recursive: true })
+  const startedAt = '2026-12-08T04:05:06.000Z'
+  writeFileSync(join(root, 'agent', 'verdicts', 'docs-index-sync.json'), JSON.stringify({
+    gate: 'docs-index-sync',
+    pass: false,
+    exit: 1,
+    startedAt,
+  }))
+  writeFileSync(join(root, 'agent', '记忆回流.md'), [
+    '## 笔记里提到 docs-index-sync 但不是这条失败',
+    '- 症状：别的事',
+    '- 原因：别的事',
+    '- 修正：别的事',
+    '',
+    `### docs-index-sync@${startedAt}`,
+    '- 症状：旧格式',
+    '- 原因：旧格式',
+    '- 修正：旧格式',
+    '',
+  ].join('\n'))
+
+  const before = getPipelineStatus(root)
+  assert.ok(before.health.gaps.some((g) => g.includes('未回流')))
+
+  const wrote = autoReflowFailure(root, { gateName: 'docs-index-sync' })
+  assert.equal(wrote.ok, true)
+  assert.notEqual(wrote.alreadyExists, true)
+  const log = readFileSync(join(root, 'agent', '记忆回流.md'), 'utf8')
+  assert.match(log, new RegExp(`^## docs-index-sync@${startedAt}$`, 'm'))
+
+  const out = execFileSync(process.execPath, [join(repoRoot, 'agent', 'gates', 'verdict-reflow.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  assert.match(out, /PASS/)
+  const after = getPipelineStatus(root)
+  assert.ok(!after.health.gaps.some((g) => g.includes('未回流')))
 })

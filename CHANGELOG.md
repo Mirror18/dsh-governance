@@ -9,10 +9,11 @@
 - **写盘围栏**：`safeWriteInRoot` 把临时文件和目标锚定到父目录的 realpath，已存在的符号链接、目录、FIFO 一律拒绝。更新 `VERIFY.md` 与记忆回流前先要求目标是普通文件，避免 `writeFileSync` 跟随软链接写出工作区。
 - **跑闸超时**：`executeGateViaCli` 传给 `spawn` 的 `timeout` 不会生效（那是 `exec` 的选项）。现在自行计时，超时对整个进程组 `SIGKILL`（只杀外壳时，孙进程会占着管道把请求挂到自己退出），并截断过长的 stdout/stderr。
 - **文档索引**：`docs-index-sync` 原先对 `事件簿.md`、`记忆实现对比-2026-12-03.md`、`升级后兼容复核.md` 报未收录。三篇补进本层 README 与根 README。
+- **评审回补**：CLI 的 `pass`/`exit` 压过互相矛盾的 `verdict` 字符串；回流只认带三段的 `## gate@时间`，旧 `###` 会补正式锚点；未来时间的 PASS 不算近期。保存闸门时声明路径不一致则两边都不改，读不了或写不回 `VERIFY.md` 时回滚脚本，超 128KB 直接拒绝。`safeWriteInRoot` 改经已打开的目录句柄落盘。同一工作区的声明/回流写入加锁。跑闸超时后关掉管道，请求不会一直挂着。
 
 ### 测试
 - 新增 `test/gate-contract.test.js`；`synergy-hub` / `cross-task` / `memory-governor` / `apply-route` 补回归。
-- `npm test` → **249 tests / 247 pass / 0 fail / 2 skipped**。
+- `npm test` → **252 tests / 250 pass / 0 fail / 2 skipped**。
 - `node agent/gates/docs-index-sync.mjs`、`node agent/gates/plugin-manifest.mjs`、`node agent/gates/verdict-reflow.mjs`。
 
 ## 0.12.0 — 2026-12-07

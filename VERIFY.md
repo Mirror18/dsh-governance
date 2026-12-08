@@ -27,7 +27,7 @@ verdict-reflow: agent/gates/verdict-reflow.mjs
 
 ## 硬规则
 
-- 交付前：`npm test` 全部单元测试 100% 通过（0 fail；当前 249 项，含跳过）。
+- 交付前：`npm test` 全部单元测试 100% 通过（0 fail；当前 252 项，含跳过）。
 - 文档同步：`node agent/gates/docs-index-sync.mjs` 检查文档全量入索引（PASS）。
 - 插件元数据：`node agent/gates/plugin-manifest.mjs` 检查入口与 exports 一致（PASS）。
 - 围栏：全仓 markdown 代码围栏必须闭合。

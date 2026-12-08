@@ -55,7 +55,7 @@
 │   ├── runner.mjs       # dsh-gate 子进程安全执行器
 │   ├── scheme.mjs       # 方案三层合并算法与文件读写
 │   └── verdicts.js      # 交付动作判决与 verdict 时间戳有效性校验
-├── test/                # 测试套件（Node.js 原生测试，覆盖 249 项用例）
+├── test/                # 测试套件（Node.js 原生测试，覆盖 252 项用例）
 ├── scripts/             # 工程与治理脚本（dsh-gate, dsh-verify, dsh-audit 等）
 └── docs/                # Diátaxis 知识库
 ```
@@ -69,7 +69,7 @@
 ```bash
 npm test
 ```
-必须保证 **全部测试 100% 通过（0 失败；当前 249 项，含跳过）**。
+必须保证 **全部测试 100% 通过（0 失败；当前 252 项，含跳过）**。
 
 ### 3.2 运行工程自验闸门
 ```bash
