@@ -13,6 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
+import { linkPluginBundleIssues } from "../lib/bundle-patch.mjs";
 
 const argv = process.argv.slice(2);
 const wantJson = argv.includes("--json");
@@ -181,7 +182,7 @@ const host = dshVersion() || "(未知)";
 // dsh-governance 0.3.1 声明了 dsh.client.platform=web 却没有 exports["./client"]：
 // 宿主 client-modules 的 resolveMeta() 直接 throw，而它是 required 插件 → startup failed，
 // systemd 每 5 秒拉起一次。判据与宿主 clientExportOf() 同口径（lib/index.js:200-210），
-// 与 agent/gates/plugin-manifest.mjs 是同一份逻辑的两个入口（那里给人手动跑，这里进提交前体检）。
+// 与 agent/gates/plugin-manifest.mjs 共用 lib/bundle-patch.mjs（那里给人手动跑，这里进提交前体检）。
 {
   const links = Object.entries(deps).filter(([, spec]) => typeof spec === "string" && spec.startsWith("link:"));
   const bad = [];
@@ -206,10 +207,13 @@ const host = dshVersion() || "(未知)";
         bad.push(`${name}@${plugin.version}: exports["./client"] 指向 ${rel}，文件不存在`);
       }
     }
-    const bp = plugin.dsh?.bundle?.patch;
-    if (typeof bp === "string" && !fs.existsSync(path.join(dir, bp))) {
-      bad.push(`${name}@${plugin.version}: dsh.bundle.patch 指向 ${bp}，文件不存在`);
-    }
+    bad.push(...linkPluginBundleIssues({
+      name,
+      version: plugin.version,
+      pluginDir: dir,
+      listed: bundles.includes(name),
+      patchRel: plugin.dsh?.bundle?.patch,
+    }));
   }
   if (bad.length) record("NEEDS", "装配", `link: 插件 manifest 不自洽（${bad.length} 处）`, bad.join("；") + " —— 这类缺项会让 dsh-web 启动失败并进入重启循环，见 I-36");
   else if (links.length) record("OK", "装配", `${links.length} 个 link: 插件的 client 入口与 bundle patch 声明自洽（${links.map(([n]) => n.split("/").pop()).join(", ")}）`);

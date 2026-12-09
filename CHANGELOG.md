@@ -12,14 +12,28 @@
   「字段完全没声明」是判据外的盲区——这正是它能对 0.12.0 的 `not-bundle` 一声不吭放行 PASS 的原因。
   现改为：列入 `dsh.profile.bundles` 的 link: 插件必须声明 `dsh.bundle.patch`（漏声明即 FAIL，
   文案含 `not-bundle`）、必须是包内 `./` 相对路径、且文件在位；名单外的纯依赖不强制，避免误伤。
-  配 `test/plugin-manifest-gate.test.js` 6 条临时 profile fixture 测试（含真实 profile 冒烟）钉死判据本身。
+  配 `test/plugin-manifest-gate.test.js` 临时 profile fixture 测试（含真实 profile 冒烟）钉死判据本身。
+- **收紧 bundle patch 的包内与文件形态判据**：`./../` 这种声明会通过「以 `./` 开头」的检查，
+  解析后却落在插件包外；`existsSync` 对目录和指向包外的符号链接也会判存在。
+  现与宿主 `bundlePatchPaths` + `readFileSync` 对齐，并比宿主多一条包内约束：
+  解析后落在包外即 FAIL；目标必须是普通文件（目录、指向目录的符号链接 FAIL）；
+  声明路径留在包内、但符号链接指向包外普通文件的，放行——宿主 `readFileSync` 会跟随，
+  不按 realpath 封包（与 icon 的封包不是同一条口径）。
+  文件是否存在按宿主的 `join` 路径判断（`./cordis.patch.yml/` 这种末尾斜杠会 FAIL），
+  普通文件还要当前进程可读。面板默认的 `plugin-manifest` 通过条件同步改成同一句。
+  `scripts/compat-audit.mjs` 改为调用同一 `lib/bundle-patch.mjs`，列入 bundles 却未声明 patch 不再报自洽。
+  本机 profile 冒烟在没有 profile、或输出里没有可冒烟的 bundle patch 时 `t.skip`，不再用 `return` 记成通过。
+- **补齐文档索引**：`事件簿.md`、`记忆实现对比-2026-12-03.md`、`升级后兼容复核.md` 写入对应层 README 与根 README。
 - **解开交付判定死锁**：在 `lib/verdicts.js` 中将 `dsh-gate-invoke` 从 `FINALIZE_PATTERNS` 移除，确保跑验证门禁命令（`dsh-gate plan/gate/verify/audit/init`）永远不被当作交付动作拦截。
 - **环境前缀正则容错**：优化 `git-finalize` 正则，支持识别带环境变量前缀的提交命令（如 `ENV=1 git commit`）。
 - **生命周期清理**：增强路由注销与生命周期处置，避免热重载时路由重复挂载报错。
 - **开源发布规范**：移除 `private: true`，增加 Apache-2.0 完整 `LICENSE`，补齐 repository、keywords 等发布元数据。
 
 ### 测试
-- `npm test` → **247 tests / 247 pass / 0 fail**（新增 1 条 bundle 注册回归 + 6 条 plugin-manifest 闸门 fixture 回归）。
+- 发布后加固当时的 `npm test`：在没有外部 `dsh-gate` CLI 的环境是 **247 tests / 245 pass / 0 fail / 2 skipped**。
+  先前写成 247 pass 不准确。2 条 skipped 来自 `test/parity.test.js`：找不到 `dsh-gate` 的 `verify-md` 时主动 `t.skip`，不是失败。
+- 本轮收紧 patch 判据并补索引之后，同一类环境（无 `dsh-gate` CLI、无本机 web profile）的 `npm test` 是 **260 tests / 257 pass / 0 fail / 3 skipped**。
+  第 3 条 skip 是 `plugin-manifest: 本机真实 profile 应通过`：没有 `profiles/web/package.json` 时 `t.skip`，不再用 `return` 记成通过。
 
 ## 0.11.1 — 2026-12-06
 
