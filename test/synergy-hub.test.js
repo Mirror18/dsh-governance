@@ -59,6 +59,12 @@ test('synergy-hub: pipeline status, verdicts and auto-reflow', () => {
     assert.equal(verdicts.length, 1)
     assert.equal(verdicts[0].verdict, 'FAIL')
 
+    const beforeReflow = getPipelineStatus(fakeWs)
+    assert.equal(beforeReflow.gates.failCount, 1)
+    assert.equal(beforeReflow.health.unreflowedFailures, 1)
+    assert.equal(beforeReflow.rulesPresent, false)
+    assert.ok(beforeReflow.health.score <= 70)
+
     // 4. 执行 autoReflowFailure
     const reflowResult = autoReflowFailure(fakeWs, { gateName: 'docs-index-sync' })
     assert.equal(reflowResult.ok, true)
@@ -72,6 +78,9 @@ test('synergy-hub: pipeline status, verdicts and auto-reflow', () => {
     // 检查记忆回流统计
     const summary = getReflowSummary(fakeWs)
     assert.equal(summary.count, 1)
+    const afterReflow = getPipelineStatus(fakeWs)
+    assert.equal(afterReflow.health.unreflowedFailures, 0)
+    assert.equal(afterReflow.gates.failCount, 1)
 
     // 5. 测试任务闸门匹配
     const matchedDocs = matchTaskGates(fakeWs, { title: '更新使用说明文档' })
@@ -93,6 +102,8 @@ test('synergy-hub: pipeline status, verdicts and auto-reflow', () => {
     assert.equal(updatedStatus.gates.validPassCount, 1)
     assert.equal(updatedStatus.gates.failCount, 0)
     assert.equal(updatedStatus.health.readyForDelivery, true)
+    writeFileSync(join(fakeWs, 'AGENTS.md'), '# rules\n')
+    assert.equal(getPipelineStatus(fakeWs).rulesPresent, true)
   } finally {
     rmSync(fakeWs, { recursive: true, force: true })
   }

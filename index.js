@@ -41,6 +41,13 @@ import {
 } from './lib/services/synergy-hub.js'
 import { getWorkspaceMemoryStatus, warmupWorkspaceMemory } from './lib/services/memory-governor.js'
 import { prepareCrossWorkspaceTaskEnvelope } from './lib/services/cross-task-dispatcher.js'
+import {
+  boardSignalsFromFacts,
+  latestVerdictByGate,
+  pipelineLineStages,
+  readReflowText,
+  readVerdictRecords,
+} from './lib/board-view.js'
 
 export const name = 'dsh-governance'
 
@@ -592,10 +599,28 @@ export function apply (ctx, config = {}) {
       const presets = readPresets()
       const shared = checkShared()
       const plugins = pluginBoard()
+      const globalArch = readGlobalArch()
+      const emptySignals = { mismatch: false, pending: 0, red: 0, declared: null, inferred: null }
       const workspaces = records.map((w) => {
         const root = w.path && w.present ? w.path : null
         const arch = root ? architectureState(root) : { root: null, sessions: 0, skeleton: { hasScheme: false, hasVerify: false, ready: false }, locked: false, reason: '目录不可达或路径未登记' }
         const real = root ? resolveScheme(root, { presets }) : { docs: {}, docsSource: 'undeclared', projectFile: null, scheme: null }
+        // 左侧列表的问题标记：只读，不改闸门判定。单个区读失败就当没有标记。
+        let signals = emptySignals
+        if (root) {
+          let fpHit = null
+          let pendingList = []
+          let verdicts = []
+          try {
+            fpHit = fingerprint(root, {
+              rules: globalArch.fingerprints || [],
+              declared: real.docs && real.docs.method ? real.docs.method : null,
+            })
+          } catch { fpHit = null }
+          try { pendingList = pendingApprovals(root) } catch { pendingList = [] }
+          try { verdicts = readVerdictRecords(root) } catch { verdicts = [] }
+          signals = boardSignalsFromFacts({ fp: fpHit, pending: pendingList, verdicts })
+        }
         return {
           id: w.id,
           title: w.title,
@@ -607,6 +632,7 @@ export function apply (ctx, config = {}) {
           method: real.docs && real.docs.method ? real.docs.method : null,
           methodLabel: real.docs && real.docs.method && methodLabel(real.docs.method),
           entry: real.docs && real.docs.entry ? real.docs.entry : null,
+          signals,
         }
       })
       const base = resolveWorkspaceRoot(workspaceId) || gateRoot
@@ -618,7 +644,6 @@ export function apply (ctx, config = {}) {
       if (base) {
         try { gateInfo = await buildGateInfo({ root: base, cli: resolveCliPath() }) } catch { gateInfo = null }
       }
-      const globalArch = readGlobalArch()
       const fp = base ? fingerprint(base, {
         rules: globalArch.fingerprints || [],
         declared: selected && selected.docs && selected.docs.method ? selected.docs.method : null,
@@ -628,8 +653,12 @@ export function apply (ctx, config = {}) {
       const real = base ? resolveScheme(base, { presets }) : null
       const docsCheck = base && real ? checkDocs(base, real) : null
       let pipeline = null
+      let verdictRecords = []
+      let reflowText = ''
       if (base) {
         try { pipeline = getPipelineStatus(base) } catch { pipeline = null }
+        try { verdictRecords = readVerdictRecords(base) } catch { verdictRecords = [] }
+        try { reflowText = readReflowText(base) } catch { reflowText = '' }
       }
       return {
         ok: true,
@@ -638,6 +667,8 @@ export function apply (ctx, config = {}) {
         plugins,
         gateInfo,
         pipeline,
+        latestVerdicts: latestVerdictByGate(verdictRecords),
+        pipelineView: pipelineLineStages(pipeline, verdictRecords, reflowText),
         effectiveGates: docsCheck && Array.isArray(docsCheck.gates) ? docsCheck.gates : [],
         presets: presets.map((p) => ({ name: p.name, label: p.label, description: p.description, docs: p.docs, error: p.error })),
         workspaces,
