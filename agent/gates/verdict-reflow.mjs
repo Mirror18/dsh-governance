@@ -14,23 +14,47 @@ const verdictDir = join(root, "agent", "verdicts");
 const logPath = join(root, "agent", "记忆回流.md");
 const arg = process.argv[2];
 
-let verdicts = [];
+function loadVerdict (abs, label) {
+  let raw;
+  try {
+    raw = readFileSync(abs, "utf8");
+  } catch (err) {
+    return { error: `${label} 无法读取（${err.code || err.message}）` };
+  }
+  let verdict;
+  try {
+    verdict = JSON.parse(raw);
+  } catch (err) {
+    return { error: `${label} 不是合法 JSON（${err.message}）` };
+  }
+  if (verdict === null || typeof verdict !== "object" || Array.isArray(verdict)) {
+    return { error: `${label} 必须是 JSON 对象` };
+  }
+  return { verdict };
+}
+
+const verdicts = [];
+const problems = [];
 if (arg) {
   const abs = arg.startsWith("/") ? arg : join(root, arg);
   if (!existsSync(abs)) {
     console.error(`FAIL verdict 不存在: ${arg}`);
     process.exit(1);
   }
-  verdicts = [JSON.parse(readFileSync(abs, "utf8"))];
+  const loaded = loadVerdict(abs, arg);
+  if (loaded.error) problems.push(loaded.error);
+  else verdicts.push(loaded.verdict);
 } else if (existsSync(verdictDir)) {
-  verdicts = readdirSync(verdictDir)
-    .filter((n) => n.endsWith(".json"))
-    .map((n) => JSON.parse(readFileSync(join(verdictDir, n), "utf8")));
+  for (const name of readdirSync(verdictDir).filter((n) => n.endsWith(".json"))) {
+    const loaded = loadVerdict(join(verdictDir, name), name);
+    if (loaded.error) problems.push(loaded.error);
+    else verdicts.push(loaded.verdict);
+  }
 }
 
 const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
 const failed = verdicts.filter((v) => v.pass === false || (typeof v.exit === "number" && v.exit !== 0));
-const missing = [];
+const missing = [...problems];
 for (const v of failed) {
   const anchor = `## ${v.gate}@${v.startedAt}`;
   if (!log.includes(anchor)) {

@@ -13,7 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { linkPluginBundleIssues, localPluginDependencies, profileBundleNames, resolveLocalPluginDir } from "../lib/bundle-patch.mjs";
+import { clientEntryProblem, linkPluginBundleIssues, localPluginDependencies, packedFileSpecIssue, profileBundleNames, readPluginPackage, resolveLocalPluginDir } from "../lib/bundle-patch.mjs";
 
 const argv = process.argv.slice(2);
 const wantJson = argv.includes("--json");
@@ -207,15 +207,35 @@ const host = dshVersion() || "(未知)";
 {
   const locals = localPluginDependencies(deps);
   const bad = [];
+  const inspectedNames = [];
+  let inspected = 0;
   for (const { name, protocol, rawPath } of locals) {
+    if (rawPath === "") {
+      inspected++;
+      bad.push(`${name}: ${protocol}: 规格没有路径`);
+      continue;
+    }
     const dir = resolveLocalPluginDir(PROFILE, rawPath);
-    let plugin;
-    try {
-      plugin = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-    } catch {
+    const listed = bundleParsed.ok && bundles.includes(name);
+    const packed = packedFileSpecIssue({ protocol, pluginDir: dir, listed });
+    if (packed?.skip) continue;
+    inspected++;
+    inspectedNames.push(name);
+    if (packed) {
+      bad.push(`${name}: ${packed.message}`);
+      continue;
+    }
+    const manifestPath = path.join(dir, "package.json");
+    if (!fs.existsSync(manifestPath)) {
       bad.push(`${name}: ${protocol}: 目录没有可读的 package.json（${dir}）`);
       continue;
     }
+    const loaded = readPluginPackage(manifestPath);
+    if (loaded.error) {
+      bad.push(`${name}: ${loaded.error}`);
+      continue;
+    }
+    const plugin = loaded.plugin;
     const client = plugin.dsh?.client;
     if (client && typeof client === "object" && client.platform === "web") {
       const e = plugin.exports;
@@ -223,22 +243,23 @@ const host = dshVersion() || "(未知)";
       const rel = typeof v === "string" ? v : v && typeof v === "object" && typeof v.default === "string" ? v.default : undefined;
       if (rel === undefined) {
         bad.push(`${name}@${plugin.version}: 声明 dsh.client.platform=web 但没有 exports["./client"] —— 宿主会 throw，dsh-web 起不来`);
-      } else if (!fs.existsSync(path.join(dir, rel))) {
-        bad.push(`${name}@${plugin.version}: exports["./client"] 指向 ${rel}，文件不存在`);
+      } else {
+        const problem = clientEntryProblem(dir, rel);
+        if (problem) bad.push(`${name}@${plugin.version}: ${problem}`);
       }
     }
     bad.push(...linkPluginBundleIssues({
       name,
       version: plugin.version,
       pluginDir: dir,
-      listed: bundles.includes(name),
+      listed,
       patchRel: plugin.dsh?.bundle?.patch,
     }));
   }
   if (bad.length) record("NEEDS", "装配", `link:/file: 插件 manifest 不自洽（${bad.length} 处）`, bad.join("；") + " —— 这类缺项会让 dsh-web 启动失败并进入重启循环，见 I-36");
   // bundles 不是字符串数组时，listed 无从判断。不能把「没查出 patch 问题」报成自洽，
   // 否则 file: 且漏了 dsh.bundle.patch 的插件会在这一行看起来通过。
-  else if (bundleParsed.ok && locals.length) record("OK", "装配", `${locals.length} 个 link:/file: 插件的 client 入口与 bundle patch 声明自洽（${locals.map(({ name }) => name.split("/").pop()).join(", ")}）`);
+  else if (bundleParsed.ok && inspected) record("OK", "装配", `${inspected} 个 link:/file: 插件的 client 入口与 bundle patch 声明自洽（${inspectedNames.map((name) => name.split("/").pop()).join(", ")}）`);
 }
 
 // 2) 四层版本一致性：package.json spec ↔ lock spec ↔ 实装版本

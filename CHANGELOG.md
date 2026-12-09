@@ -30,6 +30,7 @@
   写成非字符串数组即 FAIL；坏 JSON 与非对象根输出闸门 FAIL。去掉闸门里未使用的 `statSync` 导入。
   包内路径判据不变：`./../` 出包 FAIL，目录和末尾斜杠 FAIL，不可读的普通文件 FAIL，
   包内符号链接指向包外普通文件仍 PASS。
+- **闸门不再把假通过和抛栈混进 PASS**：插件 `package.json` 是 JSON `null` 时，闸门和 `compat-audit` 在读 `.dsh` 前抛 TypeError，后面的插件也不再检查。`exports["./client"]` 指向目录或不可读文件时 `existsSync` 仍算存在，闸门 PASS，宿主加载客户端会失败。空的 `file:` 会解析成 profile 自己的 `package.json`。未列入 bundles 的 `file:` 压缩包被当成「没有 package.json」的坏插件。`verdict-reflow` 碰到一份非法 JSON 会抛栈，同目录里其它 FAIL verdict 的缺锚点也就报不出来。`removeCustomGate` 在 `agent/gates` 是指向区外的目录符号链接时，会删掉区外的真实文件；`VERIFY.md` 若是符号链接，保存/删除闸门会跟随写到区外。现改为：插件清单必须是 JSON 对象；client 入口必须是可读普通文件（指向包外普通文件的符号链接仍放行）；空路径 FAIL；未列入 bundles 的 `file:` 普通文件跳过，列入了则 FAIL；坏 verdict 记 FAIL 并继续扫其余文件；删除闸门前确认父目录仍在工作区内，符号链接的 `VERIFY.md` 不跟随。
 - **补齐文档索引**：`事件簿.md`、`记忆实现对比-2026-12-03.md`、`升级后兼容复核.md` 写入对应层 README 与根 README。
 - **解开交付判定死锁**：在 `lib/verdicts.js` 中将 `dsh-gate-invoke` 从 `FINALIZE_PATTERNS` 移除，确保跑验证门禁命令（`dsh-gate plan/gate/verify/audit/init`）永远不被当作交付动作拦截。
 - **环境前缀正则容错**：优化 `git-finalize` 正则，支持识别带环境变量前缀的提交命令（如 `ENV=1 git commit`）。
@@ -43,6 +44,8 @@
   第 3 条 skip 是 `plugin-manifest: 本机真实 profile 应通过`：没有 `profiles/web/package.json` 时 `t.skip`，不再用 `return` 记成通过。
 - 补上 `file:`、非数组 bundles 与坏 JSON 之后，同一类环境（无 `dsh-gate` CLI、无本机 web profile）的 `npm test` 是 **276 tests / 273 pass / 0 fail / 3 skipped**。
   3 条 skip 仍是 `test/parity.test.js` 的两条（找不到 `dsh-gate` 的 `verify-md`）和 `plugin-manifest: 本机真实 profile 应通过`。
+- 补上 client 文件形态、坏插件清单、`file:` 压缩包、verdict 坏 JSON 与闸门删除围栏之后，同一类环境的 `npm test` 是 **292 tests / 289 pass / 0 fail / 3 skipped**。
+  3 条 skip 与上一轮相同。
 
 ## 0.11.1 — 2026-12-06
 

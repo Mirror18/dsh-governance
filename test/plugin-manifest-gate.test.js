@@ -46,6 +46,9 @@ function makeFixture ({
   protocol = 'link',
   spec,
   omitBundles = false,
+  rawManifest,
+  exportsField,
+  clientPlatform,
 } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'govx-manifest-'))
   const profile = join(base, 'profile')
@@ -55,9 +58,10 @@ function makeFixture ({
 
   const dsh = {}
   if (patch !== null) dsh.bundle = { patch }
-  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
-    name: 'dsh-governance', version: '0.12.0', dsh
-  }), 'utf8')
+  if (clientPlatform) dsh.client = { platform: clientPlatform }
+  const manifest = { name: 'dsh-governance', version: '0.12.0', dsh }
+  if (exportsField) manifest.exports = exportsField
+  writeFileSync(join(pluginDir, 'package.json'), rawManifest ?? JSON.stringify(manifest), 'utf8')
   if (patchFile) writeFileSync(join(pluginDir, 'cordis.patch.yml'), '- insert: []\n', 'utf8')
   if (layout) layout({ base, pluginDir })
 
@@ -242,6 +246,157 @@ test('plugin-manifest: profile package.json 不是合法 JSON → FAIL，不抛�
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
+test('plugin-manifest: 插件 package.json 是 JSON null 时 FAIL，不抛 TypeError', () => {
+  const { base, profile } = makeFixture({ rawManifest: 'null' })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /package\.json 必须是 JSON 对象/)
+    assert.doesNotMatch(out, /Cannot read properties/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 一个插件 package.json 为 null 时仍继续检查后面的插件', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-manifest-'))
+  const profile = join(base, 'profile')
+  const bad = join(base, 'bad')
+  const good = join(base, 'good')
+  mkdirSync(profile, { recursive: true })
+  mkdirSync(bad, { recursive: true })
+  mkdirSync(good, { recursive: true })
+  writeFileSync(join(bad, 'package.json'), 'null', 'utf8')
+  writeFileSync(join(good, 'package.json'), JSON.stringify({ name: 'good-plugin', version: '1.0.0' }), 'utf8')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    dependencies: {
+      'bad-plugin': `link:${bad}`,
+      'good-plugin': `link:${good}`,
+    },
+    dsh: { profile: { bundles: ['bad-plugin', 'good-plugin'] } },
+  }), 'utf8')
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /bad-plugin: package\.json 必须是 JSON 对象/)
+    assert.match(out, /good-plugin@1\.0\.0: 已列入 profile\.bundles/)
+    assert.doesNotMatch(out, /Cannot read properties/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: web client 入口是目录 → FAIL', () => {
+  const { base, profile } = makeFixture({
+    clientPlatform: 'web',
+    exportsField: { './client': './clientdir' },
+    layout: ({ pluginDir }) => mkdirSync(join(pluginDir, 'clientdir')),
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /exports\["\.\/client"\] 指向 \.\/clientdir，必须是普通文件/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: web client 入口不可读 → FAIL', () => {
+  const { base, profile } = makeFixture({
+    clientPlatform: 'web',
+    exportsField: { './client': './client.js' },
+    layout: ({ pluginDir }) => {
+      writeFileSync(join(pluginDir, 'client.js'), 'export default 1\n', 'utf8')
+      chmodSync(join(pluginDir, 'client.js'), 0)
+    },
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /无法读取/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: web client 入口是可读普通文件 → PASS', () => {
+  const { base, profile } = makeFixture({
+    clientPlatform: 'web',
+    exportsField: { './client': './client.js' },
+    layout: ({ pluginDir }) => writeFileSync(join(pluginDir, 'client.js'), 'export default 1\n', 'utf8'),
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /client 入口 \.\/client\.js/)
+    assert.match(out, /bundle patch/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: client 符号链接指向包外普通文件 → PASS', () => {
+  const { base, profile } = makeFixture({
+    clientPlatform: 'web',
+    exportsField: { './client': './client.js' },
+    layout: ({ base: rootDir, pluginDir }) => {
+      const outside = join(rootDir, 'outside-client.js')
+      writeFileSync(outside, 'export default 1\n', 'utf8')
+      symlinkSync(outside, join(pluginDir, 'client.js'))
+    },
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /client 入口 \.\/client\.js/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 未列入 bundles 的 file: 压缩包不当成缺 package.json → PASS', () => {
+  const { base, profile } = makeFixture({
+    bundles: [],
+    patch: null,
+    spec: 'file:../pkg.tgz',
+    layout: ({ base: rootDir }) => writeFileSync(join(rootDir, 'pkg.tgz'), 'packed', 'utf8'),
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /检查 0 个/)
+    assert.doesNotMatch(out, /没有 package\.json/)
+    assert.doesNotMatch(out, /不是插件目录/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 列入 bundles 的 file: 压缩包无法核对 patch → FAIL', () => {
+  const { base, profile } = makeFixture({
+    spec: 'file:../pkg.tgz',
+    layout: ({ base: rootDir }) => writeFileSync(join(rootDir, 'pkg.tgz'), 'packed', 'utf8'),
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /指向文件而不是插件目录/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: link: 指向普通文件仍按目录插件检查 → FAIL', () => {
+  const { base, profile, pluginDir } = makeFixture({
+    layout: ({ base: rootDir }) => writeFileSync(join(rootDir, 'pkg.tgz'), 'packed', 'utf8'),
+  })
+  try {
+    writeFileSync(join(profile, 'package.json'), JSON.stringify({
+      dependencies: { 'dsh-governance': `link:${join(pluginDir, '..', 'pkg.tgz')}` },
+      dsh: { profile: { bundles: [] } },
+    }), 'utf8')
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /没有 package\.json/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: file: 规格没有路径 → FAIL，不把 profile 自己当成插件', () => {
+  const { base, profile } = makeFixture({ spec: 'file:', bundles: [], patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /规格没有路径/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
 test('plugin-manifest: profile package.json 是 JSON null 或数组 → FAIL，不抛 TypeError', () => {
   for (const body of ['null', '[]']) {
     const { base, profile } = makeFixture()
@@ -398,6 +553,49 @@ test('localPluginDependencies 同时认 link: 与 file:，不认版本号和 wor
   ])
   assert.deepEqual(localPluginDependencies(null), [])
   assert.deepEqual(localPluginDependencies(['link:/tmp/a']), [])
+})
+
+test('compat-audit: 插件 package.json 为 null 时记 NEEDS，不抛 TypeError', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-audit-'))
+  const profile = join(base, 'profile')
+  const pluginDir = join(base, 'plugin')
+  mkdirSync(profile, { recursive: true })
+  mkdirSync(pluginDir, { recursive: true })
+  writeFileSync(join(pluginDir, 'package.json'), 'null', 'utf8')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    dependencies: { 'dsh-governance': `link:${pluginDir}` },
+    dsh: { profile: { bundles: ['dsh-governance'] } },
+  }), 'utf8')
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'compat-audit.mjs'), '--profile', profile], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: base },
+    })
+    const out = `${r.stdout || ''}${r.stderr || ''}`
+    assert.equal(r.status, 1, out)
+    assert.match(out, /package\.json 必须是 JSON 对象/)
+    assert.doesNotMatch(out, /Cannot read properties/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('compat-audit: 未列入 bundles 的 file: 压缩包不报缺 package.json', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-audit-'))
+  const profile = join(base, 'profile')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(base, 'pkg.tgz'), 'packed', 'utf8')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    dependencies: { 'some-pkg': 'file:../pkg.tgz' },
+    dsh: { profile: { bundles: [] } },
+  }), 'utf8')
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'compat-audit.mjs'), '--profile', profile], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: base },
+    })
+    const out = `${r.stdout || ''}${r.stderr || ''}`
+    assert.doesNotMatch(out, /没有 package\.json|不是插件目录|Cannot read properties/)
+    assert.doesNotMatch(out, /声明自洽/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
 test('compat-audit: 列入 bundles 的 file: 插件未声明 patch → 不报自洽', () => {

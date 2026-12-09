@@ -8,7 +8,7 @@
 // 该错误发生在 resolveMeta()，会让 client-modules 这个 required 插件整体不激活 → startup failed。
 //
 // 本闸门只看「profile 里以 link: 或 file: 装的插件」（本机自写插件的两种本地规格），对每个：
-//   ① dsh.client.platform === "web" 时，必须有合法 exports["./client"]，且目标文件存在
+//   ① dsh.client.platform === "web" 时，必须有合法 exports["./client"]，且目标是可读的普通文件
 //   ② 列入 profile.bundles 的本地插件必须声明 dsh.bundle.patch：包内 ./ 相对路径、
 //      解析后仍落在包内、且目标是普通文件（否则宿主判 not-bundle 或读补丁失败、装配被跳过 —— 0.12.0 事故）
 //      路径与文件形态的细节在 lib/bundle-patch.mjs，与 compat-audit 共用。
@@ -18,7 +18,7 @@
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { linkPluginBundleIssues, localPluginDependencies, profileBundleNames, resolveLocalPluginDir } from "../../lib/bundle-patch.mjs";
+import { clientEntryProblem, linkPluginBundleIssues, localPluginDependencies, packedFileSpecIssue, profileBundleNames, readPluginPackage, resolveLocalPluginDir } from "../../lib/bundle-patch.mjs";
 
 const root = process.cwd();
 const dshHome = process.env.DSH_HOME || join(homedir(), ".dsh");
@@ -85,20 +85,31 @@ function clientExportOf(pkgName, exportsField) {
 const locals = localPluginDependencies(deps);
 let checked = 0;
 for (const { name, protocol, rawPath } of locals) {
-  checked++;
+  if (rawPath === "") {
+    checked++;
+    fails.push(`${name}: ${protocol}: 规格没有路径`);
+    continue;
+  }
   const pluginDir = resolveLocalPluginDir(profile, rawPath);
+  const listed = bundleNames.has(name);
+  const packed = packedFileSpecIssue({ protocol, pluginDir, listed });
+  if (packed?.skip) continue;
+  checked++;
+  if (packed) {
+    fails.push(`${name}: ${packed.message}`);
+    continue;
+  }
   const manifestPath = join(pluginDir, "package.json");
   if (!existsSync(manifestPath)) {
     fails.push(`${name}: ${protocol}: 指向的目录没有 package.json（${pluginDir}）`);
     continue;
   }
-  let plugin;
-  try {
-    plugin = JSON.parse(readFileSync(manifestPath, "utf8"));
-  } catch (err) {
-    fails.push(`${name}: package.json 解析失败（${err.message}）`);
+  const loaded = readPluginPackage(manifestPath);
+  if (loaded.error) {
+    fails.push(`${name}: ${loaded.error}`);
     continue;
   }
+  const plugin = loaded.plugin;
   // ① web 客户端入口
   const client = plugin.dsh?.client;
   if (client && typeof client === "object" && client.platform === "web") {
@@ -106,16 +117,12 @@ for (const { name, protocol, rawPath } of locals) {
     if (!r.ok) {
       fails.push(`${name}@${plugin.version}: 声明 dsh.client.platform=web，但 ${r.why} —— 宿主会 throw，client-modules 不激活，dsh-web 起不来`);
     } else {
-      const target = join(pluginDir, r.rel);
-      if (!existsSync(target)) {
-        fails.push(`${name}@${plugin.version}: exports["./client"] 指向 ${r.rel}，文件不存在`);
-      } else {
-        notes.push(`${name}@${plugin.version}: client 入口 ${r.rel} ✓`);
-      }
+      const problem = clientEntryProblem(pluginDir, r.rel);
+      if (problem) fails.push(`${name}@${plugin.version}: ${problem}`);
+      else notes.push(`${name}@${plugin.version}: client 入口 ${r.rel} ✓`);
     }
   }
   // ② bundle 注册（0.12.0 事故回归）。路径是否出包、是不是普通文件，见 lib/bundle-patch.mjs。
-  const listed = bundleNames.has(name);
   const patchRel = plugin.dsh?.bundle?.patch;
   const patchIssues = linkPluginBundleIssues({
     name,
