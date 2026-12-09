@@ -3,13 +3,23 @@
 准备开源发布（同 dsh-bws 标准）：开源 Apache-2.0 协议，解开交付拦截死锁，补齐全量测试与架构看板。
 
 ### 修复与加固
+- **补回 bundle 注册（发布后修复）**：0.12.0 开源发布清理时误删了 `dsh.bundle.patch` 声明与
+  `cordis.patch.yml`，宿主 `dsh-plugin-manager` 据此判 `not-bundle`，装配被回滚，
+  `dsh.profile.bundles` 不登记，`apply()` 从未被调用——插件「装上了却没运行」、
+  `GET /dsh-governance` 返回 404。现补回声明与 patch 文件，并在 `test/manifest.test.js`
+  加回归断言钉死（漏声明即红）。同时把 `index.js` 的 `VERSION` 从遗留的 `0.11.1` 对齐到 `0.12.0`。
+- **加固 plugin-manifest 闸门（发布后）**：旧判据只在「声明了 `dsh.bundle.patch`」时检查文件是否在位，
+  「字段完全没声明」是判据外的盲区——这正是它能对 0.12.0 的 `not-bundle` 一声不吭放行 PASS 的原因。
+  现改为：列入 `dsh.profile.bundles` 的 link: 插件必须声明 `dsh.bundle.patch`（漏声明即 FAIL，
+  文案含 `not-bundle`）、必须是包内 `./` 相对路径、且文件在位；名单外的纯依赖不强制，避免误伤。
+  配 `test/plugin-manifest-gate.test.js` 6 条临时 profile fixture 测试（含真实 profile 冒烟）钉死判据本身。
 - **解开交付判定死锁**：在 `lib/verdicts.js` 中将 `dsh-gate-invoke` 从 `FINALIZE_PATTERNS` 移除，确保跑验证门禁命令（`dsh-gate plan/gate/verify/audit/init`）永远不被当作交付动作拦截。
 - **环境前缀正则容错**：优化 `git-finalize` 正则，支持识别带环境变量前缀的提交命令（如 `ENV=1 git commit`）。
 - **生命周期清理**：增强路由注销与生命周期处置，避免热重载时路由重复挂载报错。
 - **开源发布规范**：移除 `private: true`，增加 Apache-2.0 完整 `LICENSE`，补齐 repository、keywords 等发布元数据。
 
 ### 测试
-- `npm test` → **240 tests / 240 pass / 0 fail**。
+- `npm test` → **247 tests / 247 pass / 0 fail**（新增 1 条 bundle 注册回归 + 6 条 plugin-manifest 闸门 fixture 回归）。
 
 ## 0.11.1 — 2026-12-06
 

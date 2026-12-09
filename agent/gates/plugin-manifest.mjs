@@ -9,7 +9,8 @@
 //
 // 本闸门只看「profile 里以 link: 装的插件」（本机自写插件都这么装），对每个：
 //   ① dsh.client.platform === "web" 时，必须有合法 exports["./client"]，且目标文件存在
-//   ② dsh.bundle.patch 指向的文件必须存在（否则 bundle 层同样起不来）
+//   ② 列入 profile.bundles 的 link: 插件必须声明 dsh.bundle.patch，且指向的文件存在
+//      （否则宿主判 not-bundle、装配回滚，插件 apply() 不会被调用 —— 0.12.0 事故）
 // 三性：版本专属（判据抄自宿主源码，随宿主版本复核）/ 自足（无依赖，不跑 dsh）/ 可重放（纯文件检查）。
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute } from "node:path";
@@ -44,6 +45,12 @@ if (!profile || !existsSync(join(profile, "package.json"))) {
 
 const pkg = JSON.parse(readFileSync(join(profile, "package.json"), "utf8"));
 const deps = pkg.dependencies || {};
+// 宿主 dsh.plugin-manager 的 bundleManifest() 只看 package.json 是否声明 dsh.bundle.patch：
+// 没声明就报 not-bundle、装配被回滚，profile.bundles 里也不会登记，插件 apply() 根本不会被调用。
+// 只有被列进 profile.bundles 的 link: 插件才「承诺」自己是 bundle；名单外允许是纯依赖，不强制。
+const bundleNames = new Set(
+  Array.isArray(pkg.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : []
+);
 
 // 与宿主 clientExportOf 同口径
 function clientExportOf(pkgName, exportsField) {
@@ -91,14 +98,21 @@ for (const [name, spec] of links) {
       }
     }
   }
-  // ② bundle patch
+  // ② bundle 注册（0.12.0 事故回归）
+  const listed = bundleNames.has(name);
   const patchRel = plugin.dsh?.bundle?.patch;
-  if (typeof patchRel === "string") {
-    const patchPath = join(pluginDir, patchRel);
-    if (!existsSync(patchPath)) {
-      fails.push(`${name}@${plugin.version}: dsh.bundle.patch 指向 ${patchRel}，文件不存在`);
+  if (listed && typeof patchRel !== "string") {
+    fails.push(`${name}@${plugin.version}: 已列入 profile.bundles，但未声明 dsh.bundle.patch —— 宿主判 not-bundle、装配回滚，apply() 不会被调用`);
+  } else if (typeof patchRel === "string") {
+    if (isAbsolute(patchRel) || !patchRel.startsWith("./")) {
+      fails.push(`${name}@${plugin.version}: dsh.bundle.patch 必须是包内 ./ 相对路径，实际为 ${patchRel}`);
     } else {
-      notes.push(`${name}@${plugin.version}: bundle patch ${patchRel} ✓`);
+      const patchPath = join(pluginDir, patchRel);
+      if (!existsSync(patchPath)) {
+        fails.push(`${name}@${plugin.version}: dsh.bundle.patch 指向 ${patchRel}，文件不存在`);
+      } else {
+        notes.push(`${name}@${plugin.version}: bundle patch ${patchRel} ✓`);
+      }
     }
   }
 }
@@ -110,4 +124,4 @@ if (fails.length) {
   console.log("提示：这类缺项会让 dsh-web 启动失败并进入重启循环，务必在装之前修好（dsh-dev 已有同一预检）");
   process.exit(1);
 }
-console.log("PASS link: 插件的 client 入口与 bundle patch 声明均自洽");
+console.log("PASS link: 插件的 client 入口与 bundle 注册均自洽");
