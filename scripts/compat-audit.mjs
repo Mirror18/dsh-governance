@@ -13,7 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { linkPluginBundleIssues } from "../lib/bundle-patch.mjs";
+import { linkPluginBundleIssues, localPluginDependencies, profileBundleNames, resolveLocalPluginDir } from "../lib/bundle-patch.mjs";
 
 const argv = process.argv.slice(2);
 const wantJson = argv.includes("--json");
@@ -137,63 +137,83 @@ if (!fs.existsSync(pkgPath)) {
   console.error(`✗ 找不到 ${pkgPath}`);
   process.exit(1);
 }
-const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+let pkg;
+try {
+  pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+} catch (err) {
+  const why = err instanceof SyntaxError
+    ? `不是合法 JSON（${err.message}）`
+    : `无法读取（${err.code || err.message}）`;
+  console.error(`✗ profile 的 package.json ${why}`);
+  process.exit(1);
+}
+if (pkg === null || typeof pkg !== "object" || Array.isArray(pkg)) {
+  console.error("✗ profile 的 package.json 必须是 JSON 对象");
+  process.exit(1);
+}
 const deps = pkg.dependencies || {};
-const bundles = pkg.dsh?.profile?.bundles || [];
+// 与 plugin-manifest 闸门共用：缺省是空名单，非字符串数组不能降级成 []，否则漏声明的 patch 会被跳过。
+const bundleParsed = profileBundleNames(pkg.dsh?.profile?.bundles);
+const bundles = bundleParsed.names;
 const host = dshVersion() || "(未知)";
 
 // 1) deps ↔ bundles 对账
 // 「装了但不启用」是合法形态（bundle 层不参与组装，包仍在 node_modules，随时可 opt-in），
 // 所以未列入 bundles 的依赖要分两类：确实是 bundle 的 → INFO（parked）；不是 bundle 或没实装 → NEEDS。
+// bundles 不是字符串数组时先记 NEEDS，不再拿空名单去对账（那会把该查的漏声明说成「没列入」）。
 {
-  // 第三种合法形态：不是 bundle，但在 profile 的 cordis.patch.yml 里用 insert 显式挂了行
-  // （@deepseek-ai/dsh-lsp / dsh-lsp-stdio / dsh-tool-lsp 就是这样接进来的 —— 它们是裸插件，
-  //  没有 dsh.bundle.patch，靠 insert 装配）。
-  let insertedNames = new Set();
-  try {
-    const patchFile = path.join(PROFILE, "cordis.patch.yml");
-    if (fs.existsSync(patchFile)) {
-      const text = fs.readFileSync(patchFile, "utf8");
-      for (const m of text.matchAll(/^\s*(?:- )?name:\s*['"]?(@?[\w./@-]+)['"]?\s*$/gm)) insertedNames.add(m[1]);
-    }
-  } catch {}
-  const notInBundles = Object.keys(deps).filter((n) => !bundles.includes(n));
-  const parked = [];
-  const missing = [];
-  const inserted = [];
-  for (const name of notInBundles) {
-    const installedPath = path.join(PROFILE, "node_modules", name, "package.json");
-    let isBundle = false;
+  if (!bundleParsed.ok) {
+    record("NEEDS", "装配", bundleParsed.error, "把 dsh.profile.bundles 改成包名字符串数组后再对账；对象或其它类型不能当成空名单");
+  } else {
+    // 第三种合法形态：不是 bundle，但在 profile 的 cordis.patch.yml 里用 insert 显式挂了行
+    // （@deepseek-ai/dsh-lsp / dsh-lsp-stdio / dsh-tool-lsp 就是这样接进来的 —— 它们是裸插件，
+    //  没有 dsh.bundle.patch，靠 insert 装配）。
+    let insertedNames = new Set();
     try {
-      if (fs.existsSync(installedPath)) isBundle = JSON.parse(fs.readFileSync(installedPath, "utf8")).dsh?.bundle?.patch !== undefined;
+      const patchFile = path.join(PROFILE, "cordis.patch.yml");
+      if (fs.existsSync(patchFile)) {
+        const text = fs.readFileSync(patchFile, "utf8");
+        for (const m of text.matchAll(/^\s*(?:- )?name:\s*['"]?(@?[\w./@-]+)['"]?\s*$/gm)) insertedNames.add(m[1]);
+      }
     } catch {}
-    if (insertedNames.has(name)) inserted.push(name);
-    else (isBundle ? parked : missing).push(name);
+    const notInBundles = Object.keys(deps).filter((n) => !bundles.includes(n));
+    const parked = [];
+    const missing = [];
+    const inserted = [];
+    for (const name of notInBundles) {
+      const installedPath = path.join(PROFILE, "node_modules", name, "package.json");
+      let isBundle = false;
+      try {
+        if (fs.existsSync(installedPath)) isBundle = JSON.parse(fs.readFileSync(installedPath, "utf8")).dsh?.bundle?.patch !== undefined;
+      } catch {}
+      if (insertedNames.has(name)) inserted.push(name);
+      else (isBundle ? parked : missing).push(name);
+    }
+    if (inserted.length) record("OK", "装配", `insert 直挂（非 bundle，cordis.patch.yml 显式挂行）: ${inserted.map((e) => e.split("/").pop()).join(", ")}`);
+    const extra = bundles.filter((b) => !Object.prototype.hasOwnProperty.call(deps, b));
+    if (missing.length) record("NEEDS", "装配", `依赖未列入 dsh.profile.bundles: ${missing.join(", ")}`, "该包不会被加载；补进 bundles 或从 deps 移除");
+    else record("OK", "装配", `deps ${Object.keys(deps).length} 个: ${bundles.length} 条在 bundles 里${parked.length ? `，${parked.length} 个已装未启用` : "，全部启用"}`);
+    if (parked.length) record("INFO", "装配", `已装未启用（bundle 层不进组装，包仍在 node_modules，随时可 opt-in）: ${parked.join(", ")}`);
+    if (extra.length) record("INFO", "装配", `bundles 比 deps 多 ${extra.length} 条（核心自带，正常）: ${extra.map((e) => e.split("/").pop()).join(", ")}`);
   }
-  if (inserted.length) record("OK", "装配", `insert 直挂（非 bundle，cordis.patch.yml 显式挂行）: ${inserted.map((e) => e.split("/").pop()).join(", ")}`);
-  const extra = bundles.filter((b) => !Object.prototype.hasOwnProperty.call(deps, b));
-  if (missing.length) record("NEEDS", "装配", `依赖未列入 dsh.profile.bundles: ${missing.join(", ")}`, "该包不会被加载；补进 bundles 或从 deps 移除");
-  else record("OK", "装配", `deps ${Object.keys(deps).length} 个: ${bundles.length} 条在 bundles 里${parked.length ? `，${parked.length} 个已装未启用` : "，全部启用"}`);
-  if (parked.length) record("INFO", "装配", `已装未启用（bundle 层不进组装，包仍在 node_modules，随时可 opt-in）: ${parked.join(", ")}`);
-  if (extra.length) record("INFO", "装配", `bundles 比 deps 多 ${extra.length} 条（核心自带，正常）: ${extra.map((e) => e.split("/").pop()).join(", ")}`);
 }
 
-// 1b) link: 插件 manifest 自洽（I-36，2026-12-04）
+// 1b) link: / file: 插件 manifest 自洽（I-36，2026-12-04）
 // dsh-governance 0.3.1 声明了 dsh.client.platform=web 却没有 exports["./client"]：
 // 宿主 client-modules 的 resolveMeta() 直接 throw，而它是 required 插件 → startup failed，
 // systemd 每 5 秒拉起一次。判据与宿主 clientExportOf() 同口径（lib/index.js:200-210），
 // 与 agent/gates/plugin-manifest.mjs 共用 lib/bundle-patch.mjs（那里给人手动跑，这里进提交前体检）。
+// file: 与 link: 一样是本地包；只滤 link: 时，file: 且列入 bundles 却没声明 patch 的插件不会进这道检查。
 {
-  const links = Object.entries(deps).filter(([, spec]) => typeof spec === "string" && spec.startsWith("link:"));
+  const locals = localPluginDependencies(deps);
   const bad = [];
-  for (const [name, spec] of links) {
-    const raw = spec.slice("link:".length);
-    const dir = path.isAbsolute(raw) ? raw : path.resolve(PROFILE, raw);
+  for (const { name, protocol, rawPath } of locals) {
+    const dir = resolveLocalPluginDir(PROFILE, rawPath);
     let plugin;
     try {
       plugin = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
     } catch {
-      bad.push(`${name}: link: 目录没有可读的 package.json（${dir}）`);
+      bad.push(`${name}: ${protocol}: 目录没有可读的 package.json（${dir}）`);
       continue;
     }
     const client = plugin.dsh?.client;
@@ -215,8 +235,10 @@ const host = dshVersion() || "(未知)";
       patchRel: plugin.dsh?.bundle?.patch,
     }));
   }
-  if (bad.length) record("NEEDS", "装配", `link: 插件 manifest 不自洽（${bad.length} 处）`, bad.join("；") + " —— 这类缺项会让 dsh-web 启动失败并进入重启循环，见 I-36");
-  else if (links.length) record("OK", "装配", `${links.length} 个 link: 插件的 client 入口与 bundle patch 声明自洽（${links.map(([n]) => n.split("/").pop()).join(", ")}）`);
+  if (bad.length) record("NEEDS", "装配", `link:/file: 插件 manifest 不自洽（${bad.length} 处）`, bad.join("；") + " —— 这类缺项会让 dsh-web 启动失败并进入重启循环，见 I-36");
+  // bundles 不是字符串数组时，listed 无从判断。不能把「没查出 patch 问题」报成自洽，
+  // 否则 file: 且漏了 dsh.bundle.patch 的插件会在这一行看起来通过。
+  else if (bundleParsed.ok && locals.length) record("OK", "装配", `${locals.length} 个 link:/file: 插件的 client 入口与 bundle patch 声明自洽（${locals.map(({ name }) => name.split("/").pop()).join(", ")}）`);
 }
 
 // 2) 四层版本一致性：package.json spec ↔ lock spec ↔ 实装版本
