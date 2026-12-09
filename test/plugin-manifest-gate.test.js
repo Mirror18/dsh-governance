@@ -7,10 +7,12 @@
  * 文件在位」，完全漏掉「根本没声明」这种情形 —— 声明缺失时它一声不吭地 PASS。
  *
  * 这组测试用临时 profile 直接跑闸门脚本，钉死判据本身（而不只是 manifest 字段）：
- * ① 列入 profile.bundles 的 link: 插件必须声明 dsh.bundle.patch，
+ * ① 列入 profile.bundles 的 link: / file: 插件必须声明 dsh.bundle.patch，
  *    路径解析后仍在包内，且目标是普通文件
- * ② 未列入 bundles 的 link: 插件是纯依赖，不强制声明（避免误伤）
+ * ② 未列入 bundles 的本地插件是纯依赖，不强制声明（避免误伤）
  * ③ 声明路径留在包内、但符号链接指向包外普通文件：放行（宿主 readFileSync 跟随）
+ * ④ dsh.profile.bundles 不是字符串数组时 FAIL，不能当成空名单
+ * ⑤ profile package.json 不是合法 JSON 对象时 FAIL，不能让 JSON.parse 抛出未捕获异常
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,6 +21,7 @@ import { tmpdir, homedir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { localPluginDependencies, profileBundleNames } from '../lib/bundle-patch.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const gate = join(root, 'agent', 'gates', 'plugin-manifest.mjs')
@@ -29,12 +32,21 @@ function runGate (profileDir) {
 }
 
 /**
- * 造一个最小 profile：一个 link: 插件 + 可选 bundle 声明 + 可选 patch 文件。
- * 用绝对路径作 link: 目标，避免相对路径解析把 fixture 搞复杂。
+ * 造一个最小 profile：一个 link: 或 file: 插件 + 可选 bundle 声明 + 可选 patch 文件。
+ * 默认用绝对路径作目标，避免相对路径解析把 fixture 搞复杂。
+ * spec 传入时原样写入 dependencies（用来钉 file:../plugin 这种相对规格）。
  */
 // patch 传 null 表示「package.json 里完全不写 dsh.bundle」（0.12.0 事故形态）。
 // 不能用 undefined：默认参数会把它填回 './cordis.patch.yml'，fixture 反而声明了 patch。
-function makeFixture ({ bundles = ['dsh-governance'], patch = './cordis.patch.yml', patchFile = true, layout } = {}) {
+function makeFixture ({
+  bundles = ['dsh-governance'],
+  patch = './cordis.patch.yml',
+  patchFile = true,
+  layout,
+  protocol = 'link',
+  spec,
+  omitBundles = false,
+} = {}) {
   const base = mkdtempSync(join(tmpdir(), 'govx-manifest-'))
   const profile = join(base, 'profile')
   const pluginDir = join(base, 'plugin')
@@ -49,11 +61,12 @@ function makeFixture ({ bundles = ['dsh-governance'], patch = './cordis.patch.ym
   if (patchFile) writeFileSync(join(pluginDir, 'cordis.patch.yml'), '- insert: []\n', 'utf8')
   if (layout) layout({ base, pluginDir })
 
-  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+  const profilePkg = {
     name: 'dsh-profile-web',
-    dependencies: { 'dsh-governance': `link:${pluginDir}` },
-    dsh: { profile: { bundles } }
-  }), 'utf8')
+    dependencies: { 'dsh-governance': spec ?? `${protocol}:${pluginDir}` },
+  }
+  if (!omitBundles) profilePkg.dsh = { profile: { bundles } }
+  writeFileSync(join(profile, 'package.json'), JSON.stringify(profilePkg), 'utf8')
 
   return { base, profile, pluginDir }
 }
@@ -114,6 +127,133 @@ test('plugin-manifest: 未列入 bundles 的 link: 纯依赖不强制声明 → 
     assert.match(out, /PASS/)
     assert.doesNotMatch(out, /not-bundle/)
   } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 列入 bundles 的 file: 插件未声明 dsh.bundle.patch → FAIL', () => {
+  const { base, profile } = makeFixture({ protocol: 'file', patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /未声明 dsh\.bundle\.patch/)
+    assert.match(out, /not-bundle/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: file: 相对路径同样解析到插件目录并检查 patch 声明', () => {
+  const { base, profile } = makeFixture({ spec: 'file:../plugin', patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /未声明 dsh\.bundle\.patch/)
+    assert.doesNotMatch(out, /没有 package\.json/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 列入 bundles 的 file: 插件声明 patch 且文件在位 → PASS', () => {
+  const { base, profile } = makeFixture({ protocol: 'file' })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /PASS/)
+    assert.match(out, /bundle patch/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 未列入 bundles 的 file: 纯依赖不强制声明 → PASS', () => {
+  const { base, profile } = makeFixture({ protocol: 'file', bundles: [], patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /PASS/)
+    assert.doesNotMatch(out, /not-bundle/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: file: 插件的 ./../ patch 即使文件存在也 FAIL', () => {
+  const { base, profile } = makeFixture({
+    protocol: 'file',
+    patch: './../outside/secret.yml',
+    patchFile: false,
+    layout: ({ base: rootDir }) => {
+      mkdirSync(join(rootDir, 'outside'), { recursive: true })
+      writeFileSync(join(rootDir, 'outside', 'secret.yml'), '- insert: []\n', 'utf8')
+    }
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /落在插件包外/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: dsh.profile.bundles 是对象时不能当成空名单 → FAIL', () => {
+  const { base, profile } = makeFixture({ bundles: { 'dsh-governance': true }, patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /必须是字符串数组/)
+    assert.match(out, /实际为 object/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: dsh.profile.bundles 是字符串时不能当成空名单 → FAIL', () => {
+  const { base, profile } = makeFixture({ bundles: 'dsh-governance', patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /必须是字符串数组/)
+    assert.match(out, /实际为 string/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: bundles 里混进非字符串 → FAIL', () => {
+  const { base, profile } = makeFixture({ bundles: [{ name: 'dsh-governance' }], patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /bundles\[0\] 必须是字符串/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 没有 bundles 字段时按空名单，不强制 patch → PASS', () => {
+  const { base, profile } = makeFixture({ omitBundles: true, patch: null })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 0, out)
+    assert.match(out, /PASS/)
+    assert.doesNotMatch(out, /not-bundle/)
+    assert.doesNotMatch(out, /必须是字符串数组/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: profile package.json 不是合法 JSON → FAIL，不抛栈', () => {
+  const { base, profile } = makeFixture()
+  try {
+    writeFileSync(join(profile, 'package.json'), '{ not json', 'utf8')
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /FAIL profile 的 package\.json 不是合法 JSON/)
+    assert.doesNotMatch(out, /at JSON\.parse/)
+    assert.doesNotMatch(out, /^PASS /m)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: profile package.json 是 JSON null 或数组 → FAIL，不抛 TypeError', () => {
+  for (const body of ['null', '[]']) {
+    const { base, profile } = makeFixture()
+    try {
+      writeFileSync(join(profile, 'package.json'), body, 'utf8')
+      const { status, out } = runGate(profile)
+      assert.equal(status, 1, out)
+      assert.match(out, /FAIL profile 的 package\.json 必须是 JSON 对象/)
+      assert.doesNotMatch(out, /Cannot read properties/)
+      assert.doesNotMatch(out, /at JSON\.parse/)
+    } finally { rmSync(base, { recursive: true, force: true }) }
+  }
 })
 
 test('plugin-manifest: ./../ 解析到包外的 patch 即使文件存在也 FAIL', () => {
@@ -232,13 +372,118 @@ test('plugin-manifest: 包内符号链接指向包内普通文件 → PASS', () 
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
-test('compat-audit 与 plugin-manifest 闸门共用 linkPluginBundleIssues', () => {
+test('compat-audit 与 plugin-manifest 闸门共用本地依赖与 bundles 判据', () => {
   const audit = readFileSync(join(root, 'scripts', 'compat-audit.mjs'), 'utf8')
   const gateSrc = readFileSync(gate, 'utf8')
-  assert.match(audit, /linkPluginBundleIssues\(/)
-  assert.match(gateSrc, /linkPluginBundleIssues\(/)
-  assert.match(audit, /lib\/bundle-patch\.mjs/)
-  assert.match(gateSrc, /lib\/bundle-patch\.mjs/)
+  for (const src of [audit, gateSrc]) {
+    assert.match(src, /linkPluginBundleIssues\(/)
+    assert.match(src, /localPluginDependencies\(/)
+    assert.match(src, /profileBundleNames\(/)
+    assert.match(src, /lib\/bundle-patch\.mjs/)
+    assert.doesNotMatch(src, /startsWith\(["']link:["']\)/)
+  }
+  assert.doesNotMatch(gateSrc, /\bstatSync\b/)
+})
+
+test('localPluginDependencies 同时认 link: 与 file:，不认版本号和 workspace:', () => {
+  assert.deepEqual(localPluginDependencies({
+    a: 'link:/tmp/a',
+    b: 'file:../b',
+    c: '^1.2.3',
+    d: 'workspace:../d',
+    e: null,
+  }), [
+    { name: 'a', protocol: 'link', rawPath: '/tmp/a' },
+    { name: 'b', protocol: 'file', rawPath: '../b' },
+  ])
+  assert.deepEqual(localPluginDependencies(null), [])
+  assert.deepEqual(localPluginDependencies(['link:/tmp/a']), [])
+})
+
+test('compat-audit: 列入 bundles 的 file: 插件未声明 patch → 不报自洽', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-audit-'))
+  const profile = join(base, 'profile')
+  const pluginDir = join(base, 'plugin')
+  mkdirSync(profile, { recursive: true })
+  mkdirSync(pluginDir, { recursive: true })
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
+    name: 'dsh-governance', version: '0.12.0'
+  }), 'utf8')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web',
+    dependencies: { 'dsh-governance': `file:${pluginDir}` },
+    dsh: { profile: { bundles: ['dsh-governance'] } }
+  }), 'utf8')
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'compat-audit.mjs'), '--profile', profile], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: base }
+    })
+    const out = `${r.stdout || ''}${r.stderr || ''}`
+    assert.equal(r.status, 1, out)
+    assert.match(out, /未声明 dsh\.bundle\.patch/)
+    assert.match(out, /not-bundle/)
+    assert.doesNotMatch(out, /声明自洽/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('compat-audit: bundles 是对象时不把 file: 漏声明报成自洽', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-audit-'))
+  const profile = join(base, 'profile')
+  const pluginDir = join(base, 'plugin')
+  mkdirSync(profile, { recursive: true })
+  mkdirSync(pluginDir, { recursive: true })
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({
+    name: 'dsh-governance', version: '0.12.0'
+  }), 'utf8')
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-web',
+    dependencies: { 'dsh-governance': `file:${pluginDir}` },
+    dsh: { profile: { bundles: { 'dsh-governance': true } } }
+  }), 'utf8')
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'compat-audit.mjs'), '--profile', profile], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: base }
+    })
+    const out = `${r.stdout || ''}${r.stderr || ''}`
+    assert.equal(r.status, 1, out)
+    assert.match(out, /必须是字符串数组/)
+    assert.match(out, /实际为 object/)
+    assert.doesNotMatch(out, /声明自洽/)
+    assert.doesNotMatch(out, /is not a function/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('compat-audit: profile package.json 不是合法 JSON 时退出 1，不抛栈', () => {
+  const base = mkdtempSync(join(tmpdir(), 'govx-audit-'))
+  const profile = join(base, 'profile')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'package.json'), '{ not json', 'utf8')
+  try {
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'compat-audit.mjs'), '--profile', profile], {
+      encoding: 'utf8',
+      env: { ...process.env, DSH_HOME: base }
+    })
+    const out = `${r.stdout || ''}${r.stderr || ''}`
+    assert.equal(r.status, 1, out)
+    assert.match(out, /profile 的 package\.json 不是合法 JSON/)
+    assert.doesNotMatch(out, /at JSON\.parse/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('profileBundleNames: 缺省是空名单，非字符串数组不是', () => {
+  assert.deepEqual(profileBundleNames(undefined), { ok: true, names: [] })
+  assert.deepEqual(profileBundleNames(['dsh-governance']), { ok: true, names: ['dsh-governance'] })
+  for (const bad of [{ 'dsh-governance': true }, 'dsh-governance', null, 1]) {
+    const parsed = profileBundleNames(bad)
+    assert.equal(parsed.ok, false)
+    assert.deepEqual(parsed.names, [])
+    assert.match(parsed.error, /必须是字符串数组/)
+  }
+  const mixed = profileBundleNames(['dsh-governance', { name: 'other' }])
+  assert.equal(mixed.ok, false)
+  assert.match(mixed.error, /bundles\[1\]/)
 })
 
 test('plugin-manifest 冒烟：没有 profile 是跳过，不是通过', () => {
