@@ -72,7 +72,7 @@ test('apply: 注册面板路由，GET 返回版本与挂载状态（不再有 as
     await ctx.state.routes[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
     assert.equal(res.json().ok, true)
-    assert.equal(res.json().version, '0.11.1')
+    assert.equal(res.json().version, '0.12.0')
     assert.equal(res.json().askEnabled, undefined, '插件不再暴露第二个人审开关')
     dispose()
     await rm(dir, { recursive: true, force: true })
@@ -246,7 +246,7 @@ test('I-37: webServer 在 apply 之后才提供时，延迟注入仍挂上面板
     const res = makeRes()
     await registered[0].handler(makeReq({ method: 'GET' }), res)
     assert.equal(res.statusCode, 200)
-    assert.equal(res.json().version, '0.11.1')
+    assert.equal(res.json().version, '0.12.0')
   } finally {
     dispose()
     resetHostState()

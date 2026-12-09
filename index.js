@@ -44,7 +44,7 @@ import { prepareCrossWorkspaceTaskEnvelope } from './lib/services/cross-task-dis
 
 export const name = 'dsh-governance'
 
-const VERSION = '0.11.1'
+const VERSION = '0.12.0'
 
 /**
  * 面板数据源：本区闸门清单 + 待审 hash + 已批准记录。
