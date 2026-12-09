@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, symlinkSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, symlinkSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -161,6 +161,26 @@ test('plugin-manifest: patch 指向包内目录 → FAIL', () => {
     const { status, out } = runGate(profile)
     assert.equal(status, 1, out)
     assert.match(out, /必须是普通文件/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 末尾斜杠让 join 路径不可读 → FAIL（宿主 readFileSync 抛 ENOTDIR）', () => {
+  const { base, profile } = makeFixture({ patch: './cordis.patch.yml/' })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /必须是普通文件/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('plugin-manifest: 普通文件但当前进程不可读 → FAIL', () => {
+  const { base, profile } = makeFixture({
+    layout: ({ pluginDir }) => chmodSync(join(pluginDir, 'cordis.patch.yml'), 0)
+  })
+  try {
+    const { status, out } = runGate(profile)
+    assert.equal(status, 1, out)
+    assert.match(out, /无法读取/)
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
