@@ -6,7 +6,7 @@
 //   agent/记忆回流.md 中必须有一条 `## <gate>@<startedAt>` 锚点，含「症状/原因/修正」三段 + 可选 mnemon 回执 id。
 // 设计理由（用户 2026-12-06 拍板）：LLM 执行不可靠是常态，唯一资产是每次错都变成下次防线；
 //   所以「没过闸门 → 必须留教训」由程序挡着，不靠 agent 自觉写。
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
@@ -52,7 +52,20 @@ if (arg) {
   }
 }
 
-const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+function readReflowLog (p) {
+  try {
+    const st = lstatSync(p);
+    if (!st.isFile()) return { error: "记忆回流.md 不是普通文件（符号链接、目录或特殊文件），拒绝读取" };
+    return { text: readFileSync(p, "utf8") };
+  } catch (err) {
+    if (err && err.code === "ENOENT") return { text: "" };
+    return { error: `记忆回流.md 无法读取（${err.code || err.message}）` };
+  }
+}
+
+const loadedLog = readReflowLog(logPath);
+const log = loadedLog.text || "";
+if (loadedLog.error) problems.push(loadedLog.error);
 const failed = verdicts.filter((v) => v.pass === false || (typeof v.exit === "number" && v.exit !== 0));
 const missing = [...problems];
 for (const v of failed) {
