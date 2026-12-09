@@ -89,6 +89,18 @@ test('scaffoldEntry: 父目录链到区外时不创建缺失子目录', () => {
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
+test('cmdInit: VERIFY.md 是坏掉的符号链接时不把内容写到区外', () => {
+  const { base, root, outside } = workspace()
+  const victim = join(outside, 'missing-verify.md')
+  symlinkSync(victim, join(root, 'VERIFY.md'))
+  try {
+    const res = cmdInit(root, ['demo'])
+    assert.notEqual(res.exit, 0, res.stdout + res.stderr)
+    assert.match(res.stderr, /不是普通文件/)
+    assert.equal(existsSync(victim), false)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
 test('saveCustomGate: 正常工作区仍把脚本写在区内', () => {
   const { base, root } = workspace()
   try {
