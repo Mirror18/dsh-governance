@@ -6,7 +6,8 @@
 //    面板只做「它在不在位 / 被调成什么样 / 配置由谁写」的只读体检，没有勾选框；
 //  - 「多一层目录」＝全局架构层：把各工作区里重复且不可更改的内容上提到一份可调的配置，
 //    展示「DSH 用哪些工作流搭起来、插件之间怎么联动、本插件缝合了什么、能达到什么效果」；
-//    这套描述不固定，面板里可直接编辑 JSON；插件升级后某条 gap 被填上就改掉或删掉；
+//    这套描述不固定：定位、插件联动、验收说明在面板里分段改，JSON 只是高级入口；
+//    插件升级后某条 gap 被填上就改掉或删掉；
 //  - 「交付动作人审提醒」与宿主 DSH 原生 approval/policy 重复 → 已删除（不再有 toggle）；
 //  - 闸门「验收通过条件」可在页面修改（写进本区 docs.gates.add 的 pass 描述）；
 //  - 项目架构可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
@@ -110,8 +111,30 @@ try {
 .govx-score-badge[data-level=high] { border: 1px solid var(--dsw-alias-state-success-primary, #3fa86a); color: var(--dsw-alias-state-success-primary, #3fa86a); }
 .govx-score-badge[data-level=mid] { border: 1px solid var(--dsw-alias-state-warning-primary, #c9822f); color: var(--dsw-alias-state-warning-primary, #c9822f); }
 .govx-score-badge[data-level=low] { border: 1px solid var(--dsw-alias-state-error-primary, #b4443f); color: var(--dsw-alias-state-error-primary, #b4443f); }
-.govx-reflow-btn { border-color: var(--dsw-alias-state-error-primary, #b4443f) !important; color: var(--dsw-alias-state-error-primary, #b4443f) !important; }
-.govx-reflow-btn:hover { background: rgba(180,68,63,.15) !important; }
+.govx-pill[data-bad=true] { color: var(--dsw-alias-state-error-primary, #b4443f); border-color: currentColor; }
+.govx-dot[data-bad=true] { background: var(--dsw-alias-state-error-primary, #b4443f); }
+.govx-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); }
+.govx-ws-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.govx-flag { padding: 0 6px; font-size: 10px; }
+.govx-line { display: flex; align-items: stretch; gap: 0; overflow-x: auto; padding: 2px 0 4px; }
+.govx-line-node { flex: 1 1 0; min-width: 108px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-line-node[data-state=ok] { border-color: var(--dsw-alias-state-success-primary, #3fa86a); }
+.govx-line-node[data-state=warn] { border-color: var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-line-node[data-state=bad] { border-color: var(--dsw-alias-state-error-primary, #b4443f); }
+.govx-line-num { font-size: 11px; font-weight: 700; color: var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-line-node[data-state=bad] .govx-line-num,
+.govx-line-node[data-state=bad] .govx-line-title { color: var(--dsw-alias-state-error-primary, #b4443f); }
+.govx-line-title { font-size: 12px; font-weight: 600; }
+.govx-line-sub { font-size: 11px; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
+.govx-line-seg { flex: 0 0 16px; align-self: center; height: 2px; background: var(--dsw-alias-border-l2, #34384a); }
+.govx-line-seg[data-state=ok] { background: var(--dsw-alias-state-success-primary, #3fa86a); }
+.govx-line-seg[data-state=warn] { background: var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-line-seg[data-state=bad] { background: var(--dsw-alias-state-error-primary, #b4443f); }
+.govx-field { display: flex; flex-direction: column; gap: 3px; }
+.govx-field-label { font-size: 12px; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
+.govx-textarea-s { min-height: 52px; }
+.govx-details > summary { cursor: pointer; color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; }
+.govx-details[open] > summary { margin-bottom: 6px; }
 `
 
       function ensureStyle() {
@@ -181,11 +204,114 @@ try {
         return readWorkspaceFromRoute() || stored || null
       }
 
+      // 五阶流水线的结构说明。工作区视图另有一条带红绿的实时线，这里只讲结构，不假装在体检。
+      const ARCH_PIPELINE = [
+        { id: 'memory', num: '01', title: '长期记忆', sub: 'Mnemon', state: 'idle', detail: '工作区物理隔离的记忆库，把经验和硬规则交给下一程。' },
+        { id: 'task', num: '02', title: '任务协作', sub: 'Taskboard', state: 'idle', detail: '状态机推进、任务认领、验收清单。' },
+        { id: 'run', num: '03', title: '执行环境', sub: 'Session', state: 'idle', detail: '在会话里做完，交付动作才会碰到门禁。' },
+        { id: 'gate', num: '04', title: '独立裁决', sub: 'dsh-gate', state: 'idle', detail: '独立子进程跑闸门。通过放行，红灯留下。' },
+        { id: 'reflow', num: '05', title: '失败沉淀', sub: 'Reflow', state: 'idle', detail: '红灯写进记忆回流，再回到长期记忆。' },
+      ]
+
+      function pipelineLine(stages) {
+        if (!Array.isArray(stages) || stages.length === 0) return null
+        const kids = []
+        for (let i = 0; i < stages.length; i++) {
+          const st = stages[i] || {}
+          if (i > 0) {
+            kids.push(h('span', {
+              key: 'seg-' + (st.id || i),
+              className: 'govx-line-seg',
+              'data-state': st.state || 'idle',
+              'aria-hidden': 'true',
+            }))
+          }
+          kids.push(h('div', {
+            key: st.id || ('n' + i),
+            className: 'govx-line-node',
+            'data-state': st.state || 'idle',
+          },
+          h('span', { className: 'govx-line-num' }, st.num || ''),
+          h('span', { className: 'govx-line-title' }, st.title || ''),
+          st.sub ? h('span', { className: 'govx-line-sub' }, st.sub) : null))
+        }
+        return h('div', { className: 'govx-line' }, kids)
+      }
+
+      function editableArchObject(ga) {
+        const src = ga && typeof ga === 'object' ? ga : {}
+        let out
+        try { out = JSON.parse(JSON.stringify(src)) } catch { out = {} }
+        delete out.fingerprints
+        delete out.present
+        delete out.display
+        return out
+      }
+
+      function formatWhen(iso) {
+        if (!iso) return ''
+        const d = new Date(iso)
+        if (Number.isNaN(d.getTime())) return String(iso)
+        const p = (n) => String(n).padStart(2, '0')
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+      }
+
+      function matchGateNames(result) {
+        if (!result) return []
+        const list = Array.isArray(result.recommendedGates)
+          ? result.recommendedGates
+          : (Array.isArray(result.requiredGates) ? result.requiredGates : [])
+        return list.map((g) => (typeof g === 'string' ? g : (g && g.name) || '')).filter(Boolean)
+      }
+
+      function matchChecklist(result) {
+        if (!result) return []
+        const list = Array.isArray(result.checklist)
+          ? result.checklist
+          : (Array.isArray(result.recommendedDoD) ? result.recommendedDoD : [])
+        return list.filter((x) => typeof x === 'string' && x !== '')
+      }
+
+      function copyText(text) {
+        let copied = false
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text)
+            copied = true
+          }
+        } catch {}
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea')
+            ta.value = text
+            document.body.appendChild(ta)
+            ta.select()
+            copied = document.execCommand('copy')
+            ta.remove()
+          } catch {}
+        }
+        return copied
+      }
+
+      function PluginsField(props) {
+        const [text, setText] = React.useState(props.initial || '')
+        return h('input', {
+          className: 'govx-input',
+          value: text,
+          placeholder: '插件名，顿号或逗号分隔',
+          onChange: (e) => {
+            const next = e.target.value
+            setText(next)
+            props.onCommit(next.split(/[、,，]/).map((s) => s.trim()).filter(Boolean))
+          },
+        })
+      }
+
       function Panel(props) {
         const [state, setState] = React.useState({
           phase: 'loading', status: null, info: null, error: null, busy: false,
           last: null, selected: '', preset: '', newPath: '', newTitle: '',
-          globalJson: '', globalDirty: false, gateDraft: {},
+          globalJson: '', globalDraft: null, globalDirty: false, globalJsonError: null, globalEpoch: 0, gateDraft: {},
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
           // 0.12.0 工作流生态插件与缝合蓝图交互状态
@@ -206,15 +332,11 @@ try {
           crossTaskUrgency: 'normal',
           crossEnvelope: null,
           crossLoading: false,
+          crossError: null,
         })
 
         // D-39（用户 m02544）：识别规则 fingerprints 是内置只读的，不进可编辑 JSON。
         // 服务端 writeGlobalArch 也会强制回填，这里先把它从文本框里剔掉，避免「看着能改」。
-        const editableArch = (ga) => {
-          const out = { ...(ga || {}) }
-          delete out.fingerprints
-          return JSON.stringify(out, null, 2)
-        }
         const workspaceId = React.useMemo(() => readWorkspaceIdentity(props), [])
 
         const load = React.useCallback(async (which) => {
@@ -224,12 +346,18 @@ try {
             const info = await callApi('POST', { action: 'arch', workspaceId: which || workspaceId || undefined })
             const list = Array.isArray(info.workspaces) ? info.workspaces : []
             const chosen = which || workspaceId || (list[0] && list[0].title) || ''
-            const ga = info.globalArch || {}
+            const draft = editableArchObject(info.globalArch || {})
             setState((s) => ({
               ...s, phase: 'ready', status, info, busy: false, last: null,
               selected: s.selected || chosen,
               preset: s.preset || (Array.isArray(info.presets) && info.presets[0] ? info.presets[0].name : ''),
-              globalJson: editableArch(ga), globalDirty: false, gateDraft: {}, newGate: { name: '', script: '', pass: '' },
+              globalJson: JSON.stringify(draft, null, 2),
+              globalDraft: draft,
+              globalDirty: false,
+              globalJsonError: null,
+              globalEpoch: (s.globalEpoch || 0) + 1,
+              gateDraft: {},
+              newGate: { name: '', script: '', pass: '' },
             }))
           } catch (error) {
             setState((s) => ({ ...s, phase: 'error', status: null, info: null, error: error.message, busy: false }))
@@ -246,11 +374,19 @@ try {
           setState((s) => ({ ...s, selected: node, busy: true, last: null, error: null }))
           const wsId = node === GLOBAL_NODE ? undefined : node
           callApi('POST', { action: 'arch', workspaceId: wsId }).then(
-            (info) => setState((s) => ({
-              ...s, info, busy: false,
-              globalJson: editableArch(info.globalArch), globalDirty: false,
-              gateDraft: {}, newGate: { name: '', script: '', pass: '' },
-            })),
+            (info) => setState((s) => {
+              const draft = editableArchObject(info.globalArch)
+              return {
+                ...s, info, busy: false,
+                globalJson: JSON.stringify(draft, null, 2),
+                globalDraft: draft,
+                globalDirty: false,
+                globalJsonError: null,
+                globalEpoch: (s.globalEpoch || 0) + 1,
+                gateDraft: {},
+                newGate: { name: '', script: '', pass: '' },
+              }
+            }),
             (error) => setState((s) => ({ ...s, busy: false, error: error.message })),
           )
         }, [])
@@ -298,25 +434,48 @@ try {
 
         const copyApprove = React.useCallback((item) => {
           const cmd = 'dsh-gate approve ' + item.gate
-          let copied = false
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(cmd); copied = true
-            }
-          } catch {}
-          if (!copied) {
-            try {
-              const ta = document.createElement('textarea')
-              ta.value = cmd; document.body.appendChild(ta); ta.select()
-              copied = document.execCommand('copy'); ta.remove()
-            } catch {}
-          }
+          const copied = copyText(cmd)
           setState((s) => ({ ...s, last: { ok: true, message: copied ? ('已复制：' + cmd) : ('请手动执行：' + cmd) } }))
         }, [])
 
-        // ------------------------------------------------ 全局架构层：编辑 + 保存
+        // ------------------------------------------------ 全局架构层：分段文字是主入口，JSON 只是高级入口
+        const patchDraft = React.useCallback((fn) => {
+          setState((s) => {
+            const base = s.globalDraft && typeof s.globalDraft === 'object' ? s.globalDraft : {}
+            let next
+            try { next = fn(JSON.parse(JSON.stringify(base))) } catch { next = fn({}) }
+            return {
+              ...s,
+              globalDraft: next,
+              globalJson: JSON.stringify(next, null, 2),
+              globalDirty: true,
+              globalJsonError: null,
+            }
+          })
+        }, [])
+
         const editGlobalJson = React.useCallback((text) => {
-          setState((s) => ({ ...s, globalJson: text, globalDirty: true }))
+          setState((s) => {
+            let draft = s.globalDraft
+            let err = null
+            let epoch = s.globalEpoch || 0
+            try {
+              const parsed = JSON.parse(text)
+              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('必须是 JSON 对象')
+              draft = editableArchObject(parsed)
+              epoch += 1
+            } catch (e) {
+              err = e.message
+            }
+            return {
+              ...s,
+              globalJson: text,
+              globalDirty: true,
+              globalDraft: draft,
+              globalJsonError: err,
+              globalEpoch: epoch,
+            }
+          })
         }, [])
 
         const saveGlobal = React.useCallback(async () => {
@@ -436,7 +595,7 @@ try {
 
         const runCrossTaskPrepare = React.useCallback(async () => {
           if (!state.crossTargetWs || !state.crossTaskTitle) return
-          setState((s) => ({ ...s, crossLoading: true, crossEnvelope: null }))
+          setState((s) => ({ ...s, crossLoading: true, crossEnvelope: null, crossError: null }))
           try {
             const res = await callApiRaw('POST', {
               action: 'cross-task-prepare',
@@ -447,16 +606,55 @@ try {
               urgency: state.crossTaskUrgency
             })
             if (res.ok) {
-              setState((s) => ({ ...s, crossLoading: false, crossEnvelope: res.envelope }))
+              setState((s) => ({ ...s, crossLoading: false, crossEnvelope: res.envelope, crossError: null }))
             } else {
-              alert('生成跨区信封失败: ' + res.message)
-              setState((s) => ({ ...s, crossLoading: false }))
+              setState((s) => ({
+                ...s,
+                crossLoading: false,
+                crossError: '生成跨区信封失败：' + (res.message || '请求未成功'),
+              }))
             }
           } catch (err) {
-            alert('请求异常: ' + err.message)
-            setState((s) => ({ ...s, crossLoading: false }))
+            setState((s) => ({
+              ...s,
+              crossLoading: false,
+              crossError: '生成跨区信封失败：' + (err && err.message ? err.message : '请求异常'),
+            }))
           }
         }, [state.selected, state.crossTargetWs, state.crossTaskTitle, state.crossTaskDesc, state.crossTaskUrgency])
+
+        const copyMatch = React.useCallback(() => {
+          const result = state.taskMatchResult
+          if (!result) return
+          const gates = matchGateNames(result)
+          const dod = matchChecklist(result)
+          const text = [
+            gates.length ? ('需通过闸门：' + gates.join('、')) : '',
+            result.pipelineAdvice || '',
+            dod.length ? ('推荐验收清单：\n' + dod.map((d) => '- ' + d).join('\n')) : '',
+          ].filter(Boolean).join('\n')
+          const copied = copyText(text)
+          setState((s) => ({ ...s, last: { ok: true, message: copied ? '已复制推演结果' : '复制失败，请手动选择文字' } }))
+        }, [state.taskMatchResult])
+
+        const fillCrossFromMatch = React.useCallback(() => {
+          const result = state.taskMatchResult
+          if (!result) return
+          const gates = matchGateNames(result)
+          const dod = matchChecklist(result)
+          const block = [
+            result.pipelineAdvice || '',
+            gates.length ? ('需通过闸门：' + gates.join('、')) : '',
+            dod.length ? ('推荐验收清单：\n' + dod.map((d) => '- ' + d).join('\n')) : '',
+          ].filter(Boolean).join('\n')
+          setState((s) => ({
+            ...s,
+            crossTaskTitle: s.crossTaskTitle || s.taskMatchTitle,
+            crossTaskDesc: s.crossTaskDesc ? (s.crossTaskDesc + '\n\n' + block) : block,
+            crossError: null,
+            last: { ok: true, message: '已填入跨区任务信封。生成前可以再改标题和说明。' },
+          }))
+        }, [state.taskMatchResult, state.taskMatchTitle])
 
         if (state.phase === 'loading') {
           return h('div', { className: 'govx-page' },
@@ -508,7 +706,7 @@ try {
         h('span', { className: 'govx-ws-name' }, '全局架构层（本机一份）'),
         h('span', { className: 'govx-ws-meta' },
           h('span', { className: 'govx-dot', 'data-ok': true }),
-          h('span', null, '可调 · 各区重复的内容都在这')))
+          h('span', null, '本机一份 · 可调')))
 
         const wsColumn = h('aside', { className: 'govx-wslist' },
           h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '架构节点'),
@@ -517,10 +715,17 @@ try {
             '工作区（' + workspaces.length + '）'),
           workspaces.map((w) => {
             const arch = w.arch || {}
+            const sig = w.signals || {}
             const meta = [
               arch.locked ? '已锁定' : '可首次搭建',
               w.methodLabel ? w.methodLabel : (w.scheme ? '自有方案' : '未定方法'),
             ].join(' · ')
+            const flags = []
+            if (w.present !== false && sig.mismatch) flags.push(h('span', { key: 'mm', className: 'govx-pill govx-flag', 'data-warn': 'true' }, '不一致'))
+            if (w.present !== false && sig.pending > 0) flags.push(h('span', { key: 'pd', className: 'govx-pill govx-flag', 'data-warn': 'true' }, sig.pending > 1 ? ('待审 ' + sig.pending) : '待审'))
+            if (w.present !== false && sig.red > 0) flags.push(h('span', { key: 'rd', className: 'govx-pill govx-flag', 'data-bad': 'true' }, sig.red > 1 ? ('红灯 ' + sig.red) : '红灯'))
+            const bad = w.present !== false && sig.red > 0
+            const warn = !bad && (arch.locked !== true || sig.mismatch || sig.pending > 0)
             return h('button', {
               key: w.id, className: 'govx-ws',
               'data-active': String(!isGlobal && w.title === selected),
@@ -529,8 +734,13 @@ try {
             },
             h('span', { className: 'govx-ws-name' }, w.title),
             h('span', { className: 'govx-ws-meta' },
-              h('span', { className: 'govx-dot', 'data-ok': String(arch.locked === true) }),
-              h('span', null, w.present === false ? '目录不在了' : meta)))
+              h('span', {
+                className: 'govx-dot',
+                'data-bad': bad ? 'true' : undefined,
+                'data-ok': bad ? undefined : String(!warn),
+              }),
+              h('span', null, w.present === false ? '目录不在了' : meta)),
+            flags.length > 0 ? h('span', { className: 'govx-ws-flags' }, flags) : null)
           }),
           h('div', { className: 'govx-new' },
             h('div', { className: 'govx-label' }, '新建工作区'),
@@ -554,9 +764,11 @@ try {
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '共享设施（全项目一份，只读）'),
-              h('p', { className: 'govx-hint' },
-                '记忆体 · Wiki 规则 · 验证 CLI · 看板 · 联网检索都是本机一份的基础设施，'
-                + '不按工作区隔离，所以没有「本区开关」——面板只显示它在不在位。')),
+              h('p', { className: 'govx-hint' }, '本机一份，只显示在不在位。'),
+              h('details', { className: 'govx-details' },
+                h('summary', null, '为什么没有按区开关'),
+                h('p', { className: 'govx-hint' },
+                  '记忆体、Wiki 规则、验证 CLI、看板、联网检索不按工作区隔离，各区改不了。'))),
             h('span', { className: 'govx-pill', 'data-on': String(shared.every((x) => x.ok === true)) },
               shared.filter((x) => x.ok === true).length + '/' + shared.length + ' 在位')),
           h('div', { className: 'govx-gates' },
@@ -588,8 +800,10 @@ try {
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '工作流相关插件（进程级共享，只读）'),
-              h('p', { className: 'govx-hint' },
-                '这些功能其实是三方插件在做：下面列「启用了哪些 / 被调成了什么样 / 配置由谁写」。')),
+              h('p', { className: 'govx-hint' }, '三方插件进程级共享，不能按区启用。'),
+              h('details', { className: 'govx-details' },
+                h('summary', null, '这列在看什么'),
+                h('p', { className: 'govx-hint' }, '启用了哪些、被调成什么样、配置由谁写。各区改不了这份名单。'))),
             h('span', { className: 'govx-pill', 'data-on': String(plugins.perWorkspace === false) },
               plugins.perWorkspace === false ? '不能按区启用' : '按区启用')),
           h('div', { className: 'govx-cap' }, h('p', { className: 'govx-hint' }, plugins.perWorkspaceWhy || '—')),
@@ -618,10 +832,8 @@ try {
         const stitchCard = h('section', { className: 'govx-card', 'data-accent': true },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '工作流插件缝合体系全景（生态胶水与协同闭环）'),
-              h('p', { className: 'govx-hint' },
-                '记录全平台如何将 5 大核心插件缝合成统一自洽的工作流：解决什么痛点、改了哪些核心配置、'
-                + '打了哪些补丁、以及各插件之间如何完成记忆、看板、门禁的无缝协同。')),
+              h('div', { className: 'govx-label' }, '工作流插件缝合'),
+              h('p', { className: 'govx-hint' }, '五个插件怎么接成一条工作流。')),
             h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } },
               h('span', { className: 'govx-pill', 'data-on': 'true' },
                 (stitchSummary.total || 0) + ' 核心组件 / ' + (stitchSummary.configured || 0) + ' 处调优 / ' + (stitchSummary.patched || 0) + ' 补丁'),
@@ -633,36 +845,15 @@ try {
                 className: 'govx-btn', disabled: state.fullPatchLoading,
                 onClick: state.fullPatch ? () => setState((s) => ({ ...s, fullPatch: null })) : loadFullPatch,
               }, state.fullPatch ? '收起完整补丁' : '查看推荐配置补丁'))),
-          // 协同流水线拓扑图
           h('div', { className: 'govx-cap' },
             h('div', { className: 'govx-cap-head' },
-              h('span', { className: 'govx-cap-title' }, '工作流五阶协同流水线（Ecosystem Synergy Pipeline）')),
-            h('div', { className: 'govx-topo' },
-              h('div', { className: 'govx-topo-node' },
-                h('span', { className: 'govx-topo-num' }, '01 长期记忆'),
-                h('span', { className: 'govx-topo-title' }, 'Mnemon 记忆体'),
-                h('span', { className: 'govx-topo-sub' }, '工作区物理隔离 SQLite / BM25 检索'),
-                h('span', { className: 'govx-topo-flow' }, '──► 注入经验与硬规则')),
-              h('div', { className: 'govx-topo-node' },
-                h('span', { className: 'govx-topo-num' }, '02 任务协作'),
-                h('span', { className: 'govx-topo-title' }, 'Taskboard 看板'),
-                h('span', { className: 'govx-topo-sub' }, '状态机推进 / 任务认领 / DoD 清单'),
-                h('span', { className: 'govx-topo-flow' }, '──► 任务自动匹配闸门')),
-              h('div', { className: 'govx-topo-node' },
-                h('span', { className: 'govx-topo-num' }, '03 执行环境'),
-                h('span', { className: 'govx-topo-title' }, 'Session / Worktree'),
-                h('span', { className: 'govx-topo-sub' }, 'Worktree 隔离执行 / 流式交互'),
-                h('span', { className: 'govx-topo-flow' }, '──► 交付动作被门禁拦截')),
-              h('div', { className: 'govx-topo-node' },
-                h('span', { className: 'govx-topo-num' }, '04 独立裁决'),
-                h('span', { className: 'govx-topo-title' }, 'dsh-gate CLI'),
-                h('span', { className: 'govx-topo-sub' }, '独立子进程 / 密码学 Verdict 验签'),
-                h('span', { className: 'govx-topo-flow' }, '──► 门禁通过放行 / 拦截红灯')),
-              h('div', { className: 'govx-topo-node' },
-                h('span', { className: 'govx-topo-num' }, '05 失败沉淀'),
-                h('span', { className: 'govx-topo-title' }, 'Reflow 记忆回流'),
-                h('span', { className: 'govx-topo-sub' }, '提取失败指纹 / 沉淀记忆回流.md'),
-                h('span', { className: 'govx-topo-flow' }, '──► 闭环反馈回 Mnemon')))),
+              h('span', { className: 'govx-cap-title' }, '五阶流水线')),
+            h('p', { className: 'govx-hint' }, '结构说明。某个工作区哪一段红了，看那个工作区里的实时线。'),
+            pipelineLine(ARCH_PIPELINE),
+            h('details', { className: 'govx-details' },
+              h('summary', null, '每一段在做什么'),
+              h('div', { className: 'govx-gates' }, ARCH_PIPELINE.map((st) =>
+                h('p', { className: 'govx-hint', key: st.id }, st.num + ' ' + st.title + '（' + st.sub + '）：' + st.detail))))),
           state.fullPatch
             ? h('div', { className: 'govx-cap' },
               h('div', { className: 'govx-cap-head' },
@@ -744,50 +935,140 @@ try {
                   : null)
             })))
 
-        // ------------------------------------------- 全局架构层（联动 + 缝合 + 可编辑）
-        const coopCard = (c, i) => h('div', { className: 'govx-coop', key: c.id || i },
-          h('div', { className: 'govx-coop-title' }, c.title || c.id || ('配合 ' + (i + 1))),
-          h('dl', { className: 'govx-kv' },
-            h('dt', null, '插件'), h('dd', null, (c.plugins || []).join('、') || '—'),
-            h('dt', null, '配置'), h('dd', null, c.config || '—'),
-            h('dt', null, '效果'), h('dd', null, c.effect || '—'),
-            h('dt', null, '还差'), h('dd', null, c.gap || '—'),
-            h('dt', null, '缝合'), h('dd', null, c.stitch || '—')))
+        // ------------------------------------------- 全局架构层：定位 / 联动 / 验收说明可编辑，JSON 是高级入口
+        const draft = state.globalDraft && typeof state.globalDraft === 'object' ? state.globalDraft : {}
+        const draftCoop = Array.isArray(draft.cooperation) ? draft.cooperation : coop
+        const draftPasses = draft.gatePasses && typeof draft.gatePasses === 'object' && !Array.isArray(draft.gatePasses)
+          ? draft.gatePasses
+          : gatePasses
+        const draftStitch = typeof draft.stitch === 'string' ? draft.stitch : (ga.stitch || '')
+        const draftNote = typeof draft.note === 'string' ? draft.note : (ga.note || '')
+        const patchCoop = (index, field, value) => {
+          patchDraft((d) => {
+            const list = Array.isArray(d.cooperation) ? d.cooperation.slice() : []
+            const item = { ...(list[index] || {}) }
+            item[field] = value
+            list[index] = item
+            return { ...d, cooperation: list }
+          })
+        }
+        const textField = (label, value, onChange, short) => h('label', { className: 'govx-field' },
+          h('span', { className: 'govx-field-label' }, label),
+          h('textarea', {
+            className: short ? 'govx-textarea govx-textarea-s' : 'govx-textarea',
+            value: value || '',
+            spellCheck: false,
+            onChange: (e) => onChange(e.target.value),
+          }))
 
         const globalCard = h('section', { className: 'govx-card', 'data-accent': isGlobal },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '全局架构层（多一层目录，本机一份，可调）'),
+              h('div', { className: 'govx-label' }, '全局架构层（本机一份，可调）'),
               h('p', { className: 'govx-hint' },
-                '各工作区里重复且不可更改的内容都放这里：插件之间怎么联动、本插件缝合了什么、'
-                + '能达到什么效果、验收条件的说明、目录指纹规则。' + (ga.display ? ('文件：' + ga.display) : ''))),
+                '改的是所有区看到的说明，不改判定。' + (ga.display ? (' 文件：' + ga.display) : ''))),
             h('span', { className: 'govx-pill', 'data-on': String(ga.present === true) },
               ga.present === true ? '已保存' : '内置默认')),
-          h('div', { className: 'govx-stitch' },
-            h('div', { className: 'govx-label' }, '本插件的定位：缝合'),
-            h('p', { className: 'govx-hint' }, ga.stitch || '—')),
-          h('p', { className: 'govx-hint' }, ga.note || ''),
-          h('div', { className: 'govx-label' }, '插件联动配合（' + coop.length + ' 条 · 描述可不固定，插件升级后某条 gap 被填上就改掉或删掉）'),
-          h('div', { className: 'govx-gates' }, coop.map(coopCard)),
-          h('div', { className: 'govx-cap' },
-            h('div', { className: 'govx-cap-head' }, h('span', { className: 'govx-cap-title' }, '闸门验收通过条件（说明文字，各区可在闸门卡里改）')),
-            Object.keys(gatePasses).length === 0
-              ? h('p', { className: 'govx-hint' }, '—')
-              : Object.entries(gatePasses).map(([k, v]) => h('p', { className: 'govx-hint', key: k },
-                h('code', null, k),
-                ' — ' + v))),
-          h('div', { className: 'govx-label' }, '直接编辑（自由 JSON）'),
-          h('p', { className: 'govx-hint' },
-            '改这里＝改所有区看到的说明，不改任何区的判定结果。'
-            + '识别规则（fingerprints）是内置只读的，不在这段 JSON 里——它随本仓知识库架构走，改识别条件没用。保存后重新读取。'),
-          h('textarea', {
-            className: 'govx-textarea', value: state.globalJson, spellCheck: false,
-            onChange: (e) => editGlobalJson(e.target.value),
-          }),
+          h('div', { className: 'govx-label' }, '定位'),
+          textField('本插件在缝什么', draftStitch, (value) => patchDraft((d) => ({ ...d, stitch: value })), false),
+          textField('给所有区看的一句说明', draftNote, (value) => patchDraft((d) => ({ ...d, note: value })), true),
+          h('div', { className: 'govx-row' },
+            h('div', { className: 'govx-label' }, '插件联动（' + draftCoop.length + '）'),
+            h('button', {
+              className: 'govx-btn',
+              onClick: () => patchDraft((d) => {
+                const list = Array.isArray(d.cooperation) ? d.cooperation.slice() : []
+                list.push({ id: 'c' + Date.now(), title: '', plugins: [], config: '', effect: '', gap: '', stitch: '' })
+                return { ...d, cooperation: list }
+              }),
+            }, '新增一条')),
+          h('p', { className: 'govx-hint' }, '插件升级后某条缺口补上了，就改掉或删掉。'),
+          h('div', { className: 'govx-gates' }, draftCoop.map((c, i) => h('div', { className: 'govx-cap', key: (c && c.id) || i },
+            h('div', { className: 'govx-row' },
+              h('input', {
+                className: 'govx-input',
+                value: (c && c.title) || '',
+                placeholder: '这条联动叫什么',
+                onChange: (e) => patchCoop(i, 'title', e.target.value),
+              }),
+              h('button', {
+                className: 'govx-btn',
+                onClick: () => patchDraft((d) => {
+                  const list = Array.isArray(d.cooperation) ? d.cooperation.slice() : []
+                  list.splice(i, 1)
+                  return { ...d, cooperation: list }
+                }),
+              }, '删除')),
+            h('label', { className: 'govx-field' },
+              h('span', { className: 'govx-field-label' }, '插件'),
+              h(PluginsField, {
+                key: state.globalEpoch + '-' + i + '-' + ((c && c.id) || ''),
+                initial: Array.isArray(c && c.plugins) ? c.plugins.join('、') : '',
+                onCommit: (parts) => patchCoop(i, 'plugins', parts),
+              })),
+            textField('配置', c && c.config, (value) => patchCoop(i, 'config', value), true),
+            textField('效果', c && c.effect, (value) => patchCoop(i, 'effect', value), true),
+            textField('还差', c && c.gap, (value) => patchCoop(i, 'gap', value), true),
+            textField('缝合', c && c.stitch, (value) => patchCoop(i, 'stitch', value), true)))),
+          h('div', { className: 'govx-label' }, '验收说明'),
+          h('p', { className: 'govx-hint' }, '给人看的通过条件。各区闸门卡里还能再写本区的一句。'),
+          Object.keys(draftPasses).length === 0
+            ? h('p', { className: 'govx-hint' }, '还没有验收说明。')
+            : h('div', { className: 'govx-gates' }, Object.entries(draftPasses).map(([k, v]) =>
+              h('div', { className: 'govx-cap', key: k },
+                h('div', { className: 'govx-row' },
+                  h('code', { className: 'govx-gate-name' }, k),
+                  h('button', {
+                    className: 'govx-btn',
+                    onClick: () => patchDraft((d) => {
+                      const prev = d.gatePasses && typeof d.gatePasses === 'object' && !Array.isArray(d.gatePasses) ? { ...d.gatePasses } : {}
+                      delete prev[k]
+                      return { ...d, gatePasses: prev }
+                    }),
+                  }, '删除')),
+                h('textarea', {
+                  className: 'govx-textarea govx-textarea-s',
+                  value: typeof v === 'string' ? v : '',
+                  spellCheck: false,
+                  onChange: (e) => patchDraft((d) => {
+                    const prev = d.gatePasses && typeof d.gatePasses === 'object' && !Array.isArray(d.gatePasses) ? { ...d.gatePasses } : {}
+                    prev[k] = e.target.value
+                    return { ...d, gatePasses: prev }
+                  }),
+                })))),
+          h('div', { className: 'govx-row' },
+            h('input', {
+              className: 'govx-input',
+              placeholder: '新的闸门名，如 my-check',
+              value: state.newPassKey || '',
+              onChange: (e) => setState((s) => ({ ...s, newPassKey: e.target.value })),
+            }),
+            h('button', {
+              className: 'govx-btn',
+              disabled: !(state.newPassKey || '').trim(),
+              onClick: () => {
+                const key = (state.newPassKey || '').trim()
+                if (!key) return
+                patchDraft((d) => {
+                  const prev = d.gatePasses && typeof d.gatePasses === 'object' && !Array.isArray(d.gatePasses) ? { ...d.gatePasses } : {}
+                  if (!Object.prototype.hasOwnProperty.call(prev, key)) prev[key] = ''
+                  return { ...d, gatePasses: prev }
+                })
+                setState((s) => ({ ...s, newPassKey: '' }))
+              },
+            }, '添加验收说明')),
+          h('details', { className: 'govx-details' },
+            h('summary', null, '高级：自由 JSON'),
+            h('p', { className: 'govx-hint' }, '识别规则不在这段 JSON 里。保存后重新读取。'),
+            state.globalJsonError ? h('div', { className: 'govx-err' }, 'JSON 解析失败：' + state.globalJsonError) : null,
+            h('textarea', {
+              className: 'govx-textarea', value: state.globalJson, spellCheck: false,
+              onChange: (e) => editGlobalJson(e.target.value),
+            })),
           h('div', { className: 'govx-row' },
             h('button', {
               className: 'govx-btn', 'data-primary': true,
-              disabled: state.busy || !state.globalDirty, onClick: saveGlobal,
+              disabled: state.busy || !state.globalDirty || !!state.globalJsonError, onClick: saveGlobal,
             }, state.busy ? '保存中…' : '保存全局架构'),
             state.globalDirty ? h('span', { className: 'govx-pill', 'data-warn': true }, '未保存') : null))
 
@@ -798,9 +1079,11 @@ try {
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '知识库架构识别规则（内置只读）'),
-              h('p', { className: 'govx-hint' },
-                '按各知识库通用的目录分级宽松排查：只要目录信息符合就识别到对应架构，要求不严格，'
-                + '你也会自己创建记录。规则随本仓知识库架构内置，改识别条件没用，所以这里只让看。')),
+              h('p', { className: 'govx-hint' }, '按目录分级识别方法，只读，不改写声明。'),
+              h('details', { className: 'govx-details' },
+                h('summary', null, '为什么不能改识别条件'),
+                h('p', { className: 'govx-hint' },
+                  '规则随本仓知识库架构内置。改条件不会让声明变掉，所以这里只让看。'))),
             h('span', { className: 'govx-pill', 'data-on': 'true' }, '只读')),
           fingerprints.length === 0
             ? h('p', { className: 'govx-hint' }, '—')
@@ -826,7 +1109,12 @@ try {
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '全局注入（AGENTS.md / skills，只读）'),
-              h('p', { className: 'govx-hint' }, injections.note || '这些每会话注入，调整会实际影响项目。')),
+              h('p', { className: 'govx-hint' }, '每会话注入，调整会实际影响项目。'),
+              injections.note
+                ? h('details', { className: 'govx-details' },
+                  h('summary', null, '注入说明'),
+                  h('p', { className: 'govx-hint' }, injections.note))
+                : null),
             h('span', { className: 'govx-pill', 'data-on': 'true' }, '只读')),
           h('div', { className: 'govx-cap' },
             h('div', { className: 'govx-cap-head' },
@@ -856,15 +1144,32 @@ try {
             w.title + '：' + (w.agents && w.agents.present ? '有' : '无')))))
 
         // ------------------------------------------- 目录指纹（只读体检）
+        const presetPicker = h('select', {
+          className: 'govx-input', value: presetName, disabled: state.busy,
+          onChange: (e) => setPreset(e.target.value),
+        }, presets.map((p) => h('option', { key: p.name, value: p.name }, p.label || p.name)))
+        const dispatchBtn = h('button', {
+          className: 'govx-btn', 'data-primary': true,
+          disabled: state.busy || !presetName, onClick: dispatchArch,
+        }, state.busy ? '派发中…' : '派发整理任务')
+        const fpDispatch = Boolean(
+          chosen && chosen.present !== false && chosen.arch && chosen.arch.locked && fp && fp.mismatch
+        )
+
         const fpCard = h('section', { className: 'govx-card' },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '目录指纹：声明 vs 实况（只读体检）'),
-              h('p', { className: 'govx-hint' },
-                '按通用目录分级排查本区，给一个宽松的 best guess；声明永远优先，指纹不改写 docs.method。')),
+              h('div', { className: 'govx-label' }, '目录指纹：声明 vs 实况'),
+              h('p', { className: 'govx-hint' }, '声明优先。指纹只对照，不改写 docs.method。')),
             fp && fp.mismatch
               ? h('span', { className: 'govx-pill', 'data-warn': true }, '声明与实况不一致')
               : h('span', { className: 'govx-pill', 'data-on': 'true' }, '一致 / 仅供参考')),
+          fpDispatch
+            ? h('div', { className: 'govx-row' }, presetPicker, dispatchBtn)
+            : null,
+          fp && fp.mismatch && chosen && chosen.arch && !chosen.arch.locked
+            ? h('p', { className: 'govx-hint' }, '尚未锁定。要定方法，用下面的首次搭建。')
+            : null,
           !fp || fp.ok === false
             ? h('p', { className: 'govx-hint' }, '这个区暂时没法做目录体检。')
             : h('div', { className: 'govx-gates' },
@@ -886,11 +1191,6 @@ try {
                 : null))
 
         // ------------------------------------------- 本区架构（首次搭建 / 锁定后派整理任务）
-        const presetPicker = h('select', {
-          className: 'govx-input', value: presetName, disabled: state.busy,
-          onChange: (e) => setPreset(e.target.value),
-        }, presets.map((p) => h('option', { key: p.name, value: p.name }, p.label || p.name)))
-
         let archCard
         if (isGlobal) {
           archCard = h('section', { className: 'govx-card' },
@@ -907,9 +1207,11 @@ try {
                 h('div', { className: 'govx-label' }, '首次搭建：' + chosen.title),
                 h('p', { className: 'govx-hint' }, chosen.arch.reason || '还没跑过会话，可以在这里搭第一次骨架。')),
               h('span', { className: 'govx-pill', 'data-on': false }, '未锁定')),
-            h('p', { className: 'govx-hint' },
-              '选一个文档搭建方式（知识库方法）。选择只影响这一次：写好 agent/workflow.json、'
-              + '幂等生成 VERIFY.md 与 agent/ 骨架、落文档入口桩。第一次会话之后这里就锁定。'),
+            h('p', { className: 'govx-hint' }, '选预设只影响这一次搭建，第一次会话之后锁定。'),
+            h('details', { className: 'govx-details' },
+              h('summary', null, '搭建时会写什么'),
+              h('p', { className: 'govx-hint' },
+                '写 agent/workflow.json，幂等生成 VERIFY.md 与 agent/ 骨架，并落文档入口桩。')),
             h('div', { className: 'govx-row' },
               presetPicker,
               h('button', {
@@ -930,21 +1232,13 @@ try {
                 h('div', { className: 'govx-label' }, '架构已锁定：' + chosen.title),
                 h('p', { className: 'govx-hint' }, chosen.arch.reason || '跑过会话，架构不能在这里改。')),
               h('span', { className: 'govx-pill', 'data-on': true }, '已锁定')),
-            h('div', { className: 'govx-cap' },
-              h('p', { className: 'govx-hint' },
-                '当前方法：' + (chosen.methodLabel || chosen.method || '未声明')
-                + (chosen.entry ? ' · 入口 ' + chosen.entry : '')),
-              h('p', { className: 'govx-hint' },
-                '「什么算通过」写在本区 VERIFY.md；判据是本区的，跑判据的 CLI 是共享的。')),
             h('p', { className: 'govx-hint' },
-              '要改成另一套架构/整理闸门，就派一条任务到这个工作区，由它自己的会话去改；'
-              + '面板不直接改已锁定区的文件。'),
-            h('div', { className: 'govx-row' },
-              presetPicker,
-              h('button', {
-                className: 'govx-btn', 'data-primary': true,
-                disabled: state.busy || !presetName, onClick: dispatchArch,
-              }, state.busy ? '派发中…' : '派发整理任务')))
+              '当前方法：' + (chosen.methodLabel || chosen.method || '未声明')
+              + (chosen.entry ? ' · 入口 ' + chosen.entry : '')
+              + '。锁定区不在这里改文件。'),
+            fp && fp.mismatch
+              ? h('p', { className: 'govx-hint' }, '目录和声明不一致。派发整理任务在上面的目录指纹旁边。')
+              : h('div', { className: 'govx-row' }, presetPicker, dispatchBtn))
         }
 
         // ------------------------------------------- 闸门分层：通用（只读）+ 本区自定义（可编辑）
@@ -954,11 +1248,21 @@ try {
         // 本区自定义＝docs.gates.add（source==='project'），验收通过条件可编辑、可新增。
         const gateRow = (gate, editable) => {
           const p = pending.find((x) => x.gate === gate.name)
-          const draft = state.gateDraft[gate.name] || {}
-          const passValue = draft.pass !== undefined ? draft.pass : (gate.pass || '')
+          const gateDraft = state.gateDraft[gate.name] || {}
+          const passValue = gateDraft.pass !== undefined ? gateDraft.pass : (gate.pass || '')
+          const latest = info.latestVerdicts && info.latestVerdicts[gate.name]
+          const latestNode = !latest || !latest.verdict || latest.verdict === 'UNKNOWN'
+            ? h('span', { className: 'govx-hint' }, '尚无判定')
+            : h('span', {
+              className: 'govx-pill',
+              'data-bad': latest.verdict === 'FAIL' ? 'true' : undefined,
+              'data-on': latest.verdict === 'PASS' ? 'true' : undefined,
+            }, (latest.verdict === 'PASS' ? '通过' : (latest.verdict === 'FAIL' ? '红灯' : latest.verdict))
+              + (latest.startedAt ? (' · ' + formatWhen(latest.startedAt)) : ''))
           return h('div', { className: 'govx-gate', key: gate.name },
             h('div', { className: 'govx-gate-head' },
               h('code', { className: 'govx-gate-name' }, gate.name),
+              latestNode,
               h('span', { className: 'govx-src', 'data-layer': editable ? 'project' : 'global' },
                 editable ? '本区自定义' : '通用'),
               h('span', { className: 'govx-pill', 'data-on': String(gate.ok === true) },
@@ -992,9 +1296,11 @@ try {
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '闸门：通用 + 本区自定义'),
-              h('p', { className: 'govx-hint' },
-                '像 AGENTS.md 那样分层：根目录一份总表（通用），项目里一份且跟总表一致；'
-                + '再叠一层本区自定义。通用闸门只读，本区自定义的验收通过条件可编辑、可新增。')),
+              h('p', { className: 'govx-hint' }, '通用闸门只读。本区自定义的验收条件可改。'),
+              h('details', { className: 'govx-details' },
+                h('summary', null, '分层是怎么来的'),
+                h('p', { className: 'govx-hint' },
+                  '根目录一份总表，项目里一份且跟总表一致，再叠本区自定义。判定仍由 dsh-gate 做。'))),
             h('span', { className: 'govx-pill', 'data-on': 'true' },
               commonGates.length + ' 通用 / ' + customGates.length + ' 自定义')),
           gateInfo.ok !== true
@@ -1086,59 +1392,46 @@ try {
                   + '本插件不重复实现记忆体 / Wiki / 看板，只把它们缝成一条不跑偏的工作流。')),
               h('span', { className: 'govx-pill' }, 'CLI: ' + (gateInfo.cli || '—')))))
 
-        // ------------------------------------------- 本区跨插件流水线与红灯自愈协同卡
-        const pipe = info.pipeline || {}
-        const pipeScore = typeof pipe.score === 'number' ? pipe.score : 100
-        const scoreLevel = pipeScore >= 90 ? 'high' : (pipeScore >= 70 ? 'mid' : 'low')
-        const unreflowedCount = pipe.unreflowedFailures || 0
+        // ------------------------------------------- 本区流水线：一条线，红灯那一段标红
+        const pipeView = info.pipelineView || {}
+        const pipeScore = typeof pipeView.score === 'number' ? pipeView.score : null
+        const scoreLevel = pipeScore == null ? null : (pipeScore >= 90 ? 'high' : (pipeScore >= 70 ? 'mid' : 'low'))
+        const unreflowedCount = pipeView.unreflowedFailures || 0
+        const pendingReflow = pipeView.pendingReflow || 0
+        const liveStages = Array.isArray(pipeView.stages) ? pipeView.stages : []
+        const matchedGates = matchGateNames(state.taskMatchResult)
+        const matchedDod = matchChecklist(state.taskMatchResult)
 
-        const synergyCard = h('section', { className: 'govx-card', 'data-accent': unreflowedCount > 0 },
+        const synergyCard = h('section', { className: 'govx-card', 'data-accent': pendingReflow > 0 },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '跨插件闭环协同中枢（流水线指标与红灯自愈）'),
-              h('p', { className: 'govx-hint' },
-                '打通长期记忆 (Mnemon) ➔ 看板协作 (Taskboard) ➔ 独立裁决 (Gate) ➔ 经验沉淀 (Reflow) 的业务闭环。')),
-            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-              h('span', { className: 'govx-score-badge', 'data-level': scoreLevel },
-                '协同健康度: ' + pipeScore + '/100'),
+              h('div', { className: 'govx-label' }, '流水线'),
+              h('p', { className: 'govx-hint' }, '记忆、协作、执行、裁决、沉淀。红的是红灯。')),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+              scoreLevel
+                ? h('span', { className: 'govx-score-badge', 'data-level': scoreLevel }, '协同健康度 ' + pipeScore + '/100')
+                : null,
+              pendingReflow > 0
+                ? h('span', { className: 'govx-pill', 'data-bad': 'true' }, pendingReflow + ' 处红灯待沉淀')
+                : h('span', { className: 'govx-pill', 'data-on': 'true' }, '没有待沉淀的红灯'),
               unreflowedCount > 0
                 ? h('button', {
-                  className: 'govx-btn govx-reflow-btn', disabled: state.busy,
+                  className: 'govx-btn', disabled: state.busy,
                   onClick: runAutoReflow,
-                }, state.busy ? '回流中…' : ('一键红灯自愈回流 (' + unreflowedCount + ')'))
+                }, state.busy ? '回流中…' : ('红灯回流 (' + unreflowedCount + ')'))
                 : null)),
           state.reflowMessage
             ? h('div', { className: 'govx-pill', 'data-on': 'true', style: { padding: '6px 12px' } }, state.reflowMessage)
             : null,
-          h('div', { className: 'govx-gates' },
-            h('div', { className: 'govx-cap' },
-              h('div', { className: 'govx-cap-head' },
-                h('span', { className: 'govx-cap-title' }, '五阶流水线实时指标'),
-                unreflowedCount > 0
-                  ? h('span', { className: 'govx-pill', 'data-warn': 'true' }, '存在 ' + unreflowedCount + ' 处红灯待沉淀')
-                  : h('span', { className: 'govx-pill', 'data-on': 'true' }, '经验沉淀闭环完整')),
-              h('div', { className: 'govx-topo' },
-                h('div', { className: 'govx-topo-node' },
-                  h('span', { className: 'govx-topo-num' }, '记忆层'),
-                  h('span', { className: 'govx-topo-title' }, '项目规则在位'),
-                  h('span', { className: 'govx-topo-sub' }, pipe.rulesPresent ? 'AGENTS.md 已配置' : '缺失 AGENTS.md')),
-                h('div', { className: 'govx-topo-node' },
-                  h('span', { className: 'govx-topo-num' }, '门禁层'),
-                  h('span', { className: 'govx-topo-title' }, '门禁声明齐全'),
-                  h('span', { className: 'govx-topo-sub' }, (pipe.gatesDeclaredCount || 0) + ' 项有效闸门')),
-                h('div', { className: 'govx-topo-node' },
-                  h('span', { className: 'govx-topo-num' }, '裁决层'),
-                  h('span', { className: 'govx-topo-title' }, '近6h裁判记录'),
-                  h('span', { className: 'govx-topo-sub' }, (pipe.recentVerdictsCount || 0) + ' 份有效判定')),
-                h('div', { className: 'govx-topo-node' },
-                  h('span', { className: 'govx-topo-num' }, '回流层'),
-                  h('span', { className: 'govx-topo-title' }, '失败回流机制'),
-                  h('span', { className: 'govx-topo-sub' }, pipe.reflowPresent ? '已建立回流台账' : '待初始化台账')))),
-          // 任务与门禁智能匹配小工具
+          liveStages.length > 0 ? pipelineLine(liveStages) : h('p', { className: 'govx-hint' }, '还没有这条流水线的读数。'),
+          h('details', { className: 'govx-details' },
+            h('summary', null, '五阶分别是什么'),
+            h('div', { className: 'govx-gates' }, ARCH_PIPELINE.map((st) =>
+              h('p', { className: 'govx-hint', key: 'live-' + st.id }, st.num + ' ' + st.title + '：' + st.detail)))),
           h('div', { className: 'govx-cap' },
             h('div', { className: 'govx-cap-head' },
-              h('span', { className: 'govx-cap-title' }, '任务 ➔ 门禁智能联动推演（Task-to-Gate Matcher）')),
-            h('p', { className: 'govx-hint' }, '输入计划中的任务标题，系统自动推演其所需通过的门禁与推荐 DoD 检查清单：'),
+              h('span', { className: 'govx-cap-title' }, '推演联动门禁')),
+            h('p', { className: 'govx-hint' }, '输入任务标题，看要过哪些闸门、验收清单写什么。'),
             h('div', { className: 'govx-row', style: { marginTop: '4px' } },
               h('input', {
                 className: 'govx-input',
@@ -1154,25 +1447,32 @@ try {
               }, state.taskMatchLoading ? '推演中…' : '推演联动门禁')),
             state.taskMatchResult
               ? h('div', { className: 'govx-stitch', style: { marginTop: '8px' } },
-                h('div', { className: 'govx-label' }, '推演结论：需通过 ' + (state.taskMatchResult.requiredGates || []).length + ' 项关键闸门'),
+                h('div', { className: 'govx-label' }, '需通过 ' + matchedGates.length + ' 项闸门'),
+                state.taskMatchResult.pipelineAdvice
+                  ? h('p', { className: 'govx-hint' }, state.taskMatchResult.pipelineAdvice)
+                  : null,
                 h('div', { className: 'govx-gates', style: { marginTop: '4px' } },
-                  (state.taskMatchResult.requiredGates || []).map((rg) => h('div', { className: 'govx-row', key: rg.name },
-                    h('code', { className: 'govx-gate-name' }, rg.name),
-                    h('span', { className: 'govx-hint' }, rg.why)))),
-                h('div', { className: 'govx-label', style: { marginTop: '6px' } }, '推荐 DoD 验收标准：'),
-                h('ul', { className: 'govx-steps' },
-                  (state.taskMatchResult.recommendedDoD || []).map((dod, i) => h('li', { key: i }, dod))))
-              : null)))
+                  matchedGates.map((name) => h('div', { className: 'govx-row', key: name },
+                    h('code', { className: 'govx-gate-name' }, name)))),
+                h('div', { className: 'govx-label', style: { marginTop: '6px' } }, '推荐验收清单'),
+                h('ul', { className: 'govx-steps' }, matchedDod.map((dod, i) => h('li', { key: i }, dod))),
+                h('div', { className: 'govx-row', style: { marginTop: '8px' } },
+                  h('button', { className: 'govx-btn', onClick: copyMatch }, '复制'),
+                  h('button', { className: 'govx-btn', onClick: fillCrossFromMatch }, '填入跨区任务信封')))
+              : null))
 
         const memStatus = info.memoryStatus || null
         const memoryGovernorCard = h('section', { className: 'govx-card' },
           h('div', { className: 'govx-cap-head' },
-            h('span', { className: 'govx-cap-title' }, '🧠 记忆中枢健康与热身治理（Memory Governor）'),
+            h('span', { className: 'govx-cap-title' }, '记忆中枢'),
             memStatus
               ? h('span', { className: 'govx-pill', 'data-on': memStatus.healthScore >= 70, 'data-warn': memStatus.healthScore < 70 },
                   '健康分: ' + memStatus.healthScore + ' / 100')
               : null),
-          h('p', { className: 'govx-hint' }, '透视当前工作区独立记忆库（~/.mnemon/workspaces/<sha256>），治理热记忆空转与规则丢失：'),
+          h('p', { className: 'govx-hint' }, '看本区记忆库是否空转。'),
+          h('details', { className: 'govx-details' },
+            h('summary', null, '存在哪'),
+            h('p', { className: 'govx-hint' }, '路径在 ~/.mnemon/workspaces/<sha256>。热记忆空了可以注入架构契约。')),
           memStatus ? h('div', { className: 'govx-stitch', style: { marginTop: '8px' } },
             h('div', { className: 'govx-gates' },
               h('div', { className: 'govx-row' },
@@ -1180,7 +1480,9 @@ try {
                 h('code', { className: 'govx-gate-name' }, memStatus.storageDir)),
               h('div', { className: 'govx-row' },
                 h('span', null, '冷知识文档 (documents): ' + memStatus.documents.activeCount + ' 篇活跃'),
-                h('span', null, '热记忆尺寸 (MEMORY.md): ' + memStatus.runtime.memorySizeBytes + ' 字节 (' + (memStatus.runtime.isEmpty ? '⚠️ 空转中' : '正常') + ')')),
+                h('span', null, '热记忆 ' + memStatus.runtime.memorySizeBytes + ' 字节'),
+                h('span', { className: 'govx-pill', 'data-warn': memStatus.runtime.isEmpty ? 'true' : undefined, 'data-on': memStatus.runtime.isEmpty ? undefined : 'true' },
+                  memStatus.runtime.isEmpty ? '空转' : '正常')),
               memStatus.warnings.length > 0
                 ? h('div', { className: 'govx-err', style: { marginTop: '4px' } }, memStatus.warnings.join('；'))
                 : null,
@@ -1192,13 +1494,14 @@ try {
                   className: 'govx-btn', 'data-primary': true,
                   disabled: state.memWarmupLoading,
                   onClick: runMemoryWarmup
-                }, state.memWarmupLoading ? '注入并热身中…' : '🔥 一键注入架构契约并热身记忆体')))) : null)
+                }, state.memWarmupLoading ? '注入并热身中…' : '一键注入架构契约并热身记忆体')))) : null)
 
         const otherWorkspaces = (info.workspaces || []).filter((w) => w.id !== selected && w.present)
         const crossDispatchCard = h('section', { className: 'govx-card' },
           h('div', { className: 'govx-cap-head' },
-            h('span', { className: 'govx-cap-title' }, '🚀 跨工作区任务协同派发（Cross-Workspace Dispatcher）')),
-          h('p', { className: 'govx-hint' }, '向上/下游工作区派发协同任务，自动打包源工作区记忆背景与目标工作区架构规范/DoD 清单：'),
+            h('span', { className: 'govx-cap-title' }, '跨工作区任务')),
+          h('p', { className: 'govx-hint' }, '把任务说明和验收清单装进信封，派到另一个工作区。'),
+          state.crossError ? h('div', { className: 'govx-err' }, state.crossError) : null,
           h('div', { className: 'govx-gates', style: { marginTop: '8px' } },
             h('div', { className: 'govx-row' },
               h('span', { className: 'govx-label', style: { width: '80px' } }, '目标工作区:'),
@@ -1217,13 +1520,13 @@ try {
                 value: state.crossTaskTitle,
                 onChange: (e) => setState((s) => ({ ...s, crossTaskTitle: e.target.value }))
               })),
-            h('div', { className: 'govx-row' },
-              h('span', { className: 'govx-label', style: { width: '80px' } }, '协同说明:'),
-              h('input', {
-                className: 'govx-input',
+            h('label', { className: 'govx-field' },
+              h('span', { className: 'govx-field-label' }, '协同说明'),
+              h('textarea', {
+                className: 'govx-textarea govx-textarea-s',
                 placeholder: '背景要求、改动范围与交付约束',
                 value: state.crossTaskDesc,
-                onChange: (e) => setState((s) => ({ ...s, crossTaskDesc: e.target.value }))
+                onChange: (e) => setState((s) => ({ ...s, crossTaskDesc: e.target.value })),
               })),
             h('div', { className: 'govx-row' },
               h('span', { className: 'govx-label', style: { width: '80px' } }, '紧急度:'),
@@ -1247,18 +1550,39 @@ try {
               h('div', { className: 'govx-label', style: { marginTop: '6px' } }, '自动生成 DoD 验收清单：'),
               h('ul', { className: 'govx-steps' }, (state.crossEnvelope.checklist || []).map((c, i) => h('li', { key: i }, c)))) : null))
 
+        const sig = (chosen && chosen.signals) || {}
+        const pendingCount = gateInfo && gateInfo.ok === true ? pending.length : (sig.pending || 0)
+        const redCount = typeof sig.red === 'number'
+          ? sig.red
+          : Object.values(info.latestVerdicts || {}).filter((v) => v && v.verdict === 'FAIL').length
+        const methodMismatch = Boolean(fp && fp.ok !== false && fp.mismatch)
+        const statusBar = chosen && chosen.present !== false
+          ? h('section', { className: 'govx-status' },
+            h('span', { className: 'govx-pill', 'data-on': String(Boolean(chosen.arch && chosen.arch.locked)) },
+              chosen.arch && chosen.arch.locked ? '已锁定' : '可首次搭建'),
+            !fp || fp.ok === false
+              ? h('span', { className: 'govx-pill' }, '目录未体检')
+              : (methodMismatch
+                ? h('span', { className: 'govx-pill', 'data-warn': 'true' },
+                  '声明 ' + (fp.declared || '—') + ' · 目录 ' + (fp.inferred || '—'))
+                : (!fp.declared
+                  ? h('span', { className: 'govx-pill' }, fp.inferred ? ('未声明 · 目录像 ' + fp.inferred) : '未声明方法')
+                  : h('span', { className: 'govx-pill', 'data-on': 'true' }, '声明与目录一致'))),
+            h('span', { className: 'govx-pill', 'data-warn': pendingCount > 0 ? 'true' : undefined, 'data-on': pendingCount > 0 ? undefined : 'true' },
+              pendingCount > 0 ? ('待审 ' + pendingCount) : '无待审'),
+            h('span', { className: 'govx-pill', 'data-bad': redCount > 0 ? 'true' : undefined, 'data-on': redCount > 0 ? undefined : 'true' },
+              redCount > 0 ? ('红灯 ' + redCount) : '无红灯'))
+          : null
+
         const workspaceView = h('div', { className: 'govx-gates' },
-          memoryGovernorCard, // 记忆系统健康透视与一键热身
-          crossDispatchCard,  // 跨工作区协同任务派发中心
-          synergyCard,        // 跨插件流水线与红灯自愈协同卡
-          archCard,           // 首次搭建 / 锁定后派整理任务
-          fpCard,             // 目录指纹（声明 vs 实况，只读）
-          gateCard,           // 通用（只读）+ 本区自定义（可编辑）
-          lastCard,
-          h('section', { className: 'govx-card' },
-            h('p', { className: 'govx-hint' },
-              '共享设施、工作流插件、识别规则与全局注入都在左侧第一个「全局架构层」节点里——'
-              + '它们全项目一份、各区改不了，所以不在这个工作区视图里显示。')))
+          statusBar,
+          gateCard,
+          fpCard,
+          archCard,
+          synergyCard,
+          memoryGovernorCard,
+          crossDispatchCard,
+          lastCard)
 
         return h('div', { className: 'govx-page' },
           h('header', { className: 'govx-header' },
@@ -1266,8 +1590,12 @@ try {
               h('h2', { className: 'govx-h2' }, '项目整体架构'),
               h('p', { className: 'govx-sub' },
                 isGlobal
-                  ? '全局架构层：共享设施 + 插件联动 + 缝合 + 识别规则 + 全局注入（本机一份、全项目共用）；这里可调。'
-                  : '每个项目只定「文档按哪套知识库方法搭」。选预设只影响第一次搭建，跑过会话后锁定，之后靠派发整理任务调整。')),
+                  ? '本机一份可调的说明：插件怎么联动、缝合了什么、验收怎么写。'
+                  : '本区只定文档方法。未锁定可首次搭建，锁定后只派发整理任务。'),
+              h('details', { className: 'govx-details' },
+                h('summary', null, '共享设施为什么不在各区里改'),
+                h('p', { className: 'govx-hint' },
+                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局架构层」。'))),
             h('span', { className: 'govx-pill', 'data-on': 'true' },
               '版本 ' + (status.version || '?') + ' · 人审归宿主')),
 
