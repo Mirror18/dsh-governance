@@ -9,12 +9,14 @@
 //
 // 本闸门只看「profile 里以 link: 装的插件」（本机自写插件都这么装），对每个：
 //   ① dsh.client.platform === "web" 时，必须有合法 exports["./client"]，且目标文件存在
-//   ② 列入 profile.bundles 的 link: 插件必须声明 dsh.bundle.patch，且指向的文件存在
-//      （否则宿主判 not-bundle、装配回滚，插件 apply() 不会被调用 —— 0.12.0 事故）
+//   ② 列入 profile.bundles 的 link: 插件必须声明 dsh.bundle.patch：包内 ./ 相对路径、
+//      解析后仍落在包内、且目标是普通文件（否则宿主判 not-bundle 或读补丁失败、装配被跳过 —— 0.12.0 事故）
+//      路径与文件形态的细节在 lib/bundle-patch.mjs，与 compat-audit 共用。
 // 三性：版本专属（判据抄自宿主源码，随宿主版本复核）/ 自足（无依赖，不跑 dsh）/ 可重放（纯文件检查）。
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, resolve, isAbsolute } from "node:path";
 import { homedir } from "node:os";
+import { linkPluginBundleIssues } from "../../lib/bundle-patch.mjs";
 
 const root = process.cwd();
 const dshHome = process.env.DSH_HOME || join(homedir(), ".dsh");
@@ -98,22 +100,20 @@ for (const [name, spec] of links) {
       }
     }
   }
-  // ② bundle 注册（0.12.0 事故回归）
+  // ② bundle 注册（0.12.0 事故回归）。路径是否出包、是不是普通文件，见 lib/bundle-patch.mjs。
   const listed = bundleNames.has(name);
   const patchRel = plugin.dsh?.bundle?.patch;
-  if (listed && typeof patchRel !== "string") {
-    fails.push(`${name}@${plugin.version}: 已列入 profile.bundles，但未声明 dsh.bundle.patch —— 宿主判 not-bundle、装配回滚，apply() 不会被调用`);
+  const patchIssues = linkPluginBundleIssues({
+    name,
+    version: plugin.version,
+    pluginDir,
+    listed,
+    patchRel,
+  });
+  if (patchIssues.length) {
+    fails.push(...patchIssues);
   } else if (typeof patchRel === "string") {
-    if (isAbsolute(patchRel) || !patchRel.startsWith("./")) {
-      fails.push(`${name}@${plugin.version}: dsh.bundle.patch 必须是包内 ./ 相对路径，实际为 ${patchRel}`);
-    } else {
-      const patchPath = join(pluginDir, patchRel);
-      if (!existsSync(patchPath)) {
-        fails.push(`${name}@${plugin.version}: dsh.bundle.patch 指向 ${patchRel}，文件不存在`);
-      } else {
-        notes.push(`${name}@${plugin.version}: bundle patch ${patchRel} ✓`);
-      }
-    }
+    notes.push(`${name}@${plugin.version}: bundle patch ${patchRel} ✓`);
   }
 }
 
