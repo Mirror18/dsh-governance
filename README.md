@@ -1,7 +1,7 @@
 # dsh-governance
 
-> DeepSeek Harness (DSH) 工作流方案管理器与整体架构看板插件。
-> 官方定位：整合全平台插件、提供整体架构看板、实现跨工作区方案管理与交付前验证闭环。
+> 缝合 DSH 里的各个插件，用它们各自的能力。
+> 这个插件管它们怎么配合，管你怎么管理这套配合，并在把能力聚合到一起时省成本。
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Node: >=24.9.0](https://img.shields.io/badge/node-%3E%3D24.9.0-brightgreen.svg)](package.json)
@@ -11,11 +11,16 @@
 
 ## 1. 核心特性与架构设计
 
-### 1.1 双层分工体系（共享设施 vs 项目方案）
-- **共享设施层（平台级只读）**：记忆体 (`mnemon`)、Wiki 规则约定、验证 CLI (`dsh-gate`)、任务看板 (`dsh-taskboard`)、联网检索等为平台共享能力，全局只读体检，不可在单区内随意关闭。
-- **项目自定义层（工作区自主）**：每个工作区仅自主声明两件事：
-  1. **文档搭建方法**：声明 `docs.method`（`diataxis` / `kcs` / `story-bible` / `code-as-truth` / `sop` / `freeform`）与文档入口 `entry`。
-  2. **本区验证判据**：通过 `VERIFY.md` 声明本区专属闸门脚本。判据是本区的，跑判据的 CLI 是共享的。
+### 1.1 插件做什么，约束怎么划
+
+插件的事情是缝合。全局视图第一张卡是「插件配合」：每一行一个被缝进来的插件，看它在不在位、配置有没有漂移、贡献哪条能力、交给哪个插件、缺口是什么，以及这条能力的成本口径（上下文 / Token / 配额）。同一件事只让一个插件做，不把每个插件的注入都叠进每个会话。不新造计费，没有数据就只写口径，不写数字。
+
+下面两层是约束怎么划，不是插件的目的：
+
+- **共享设施（本机一份，只读）**：记忆体 (`mnemon`)、Wiki 规则、验证 CLI (`dsh-gate`)、任务看板 (`dsh-taskboard`)、联网检索。不按工作区开关。
+- **每个工作区自己定的**：
+  1. **文档搭建方法**：`docs.method`（`diataxis` / `kcs` / `story-bible` / `code-as-truth` / `sop` / `freeform`）与文档入口 `entry`。
+  2. **本区验证判据**：`VERIFY.md` 里的闸门脚本。判据是本区的，跑判据的 CLI 是共享的。
 
 ### 1.2 三层方案合并机制
 配置合并遵循 **全局默认 ← 预设模板 ← 项目声明** 逐层覆盖：
@@ -30,13 +35,14 @@
 
 点「全局架构层」时，右侧卡片顺序是：
 
-1. **全局架构层（本机一份，可调）**：分段编辑「定位」「插件联动」「验收说明」，自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局架构」
-2. **知识库架构识别规则（内置只读）**
-3. **全局注入（AGENTS.md / skills，只读）**
-4. **共享设施（全项目一份，只读）**
-5. **工作流相关插件（进程级共享，只读）**：启用了哪些、被调成什么样、配置由谁写。插件实况只看这一张
-6. 有上次动作时再显示「上次动作」
-7. **判定分层**
+1. **插件配合**：主线入口。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行还有能力、交接与缺口、成本口径。按钮是「刷新配合」和「看推荐片段」。片段只展示，不写入 profile。成本写在这一行上，不另开一张卡。
+2. **全局架构层（本机一份，可调）**：说明文字。分段编辑「这个插件做什么」「给所有区看的一句说明」「插件联动」「验收说明」。自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局架构」。改这里不改判定，也不改别的插件的配置。
+3. **知识库架构识别规则（内置只读）**
+4. **全局注入（AGENTS.md / skills，只读）**
+5. **共享设施（全项目一份，只读）**
+6. **工作流相关插件（进程级共享，只读）**：启用了哪些、被调成什么样、配置由谁写
+7. 有上次动作时再显示「上次动作」
+8. **判定分层**
 
 点某个工作区时，右侧从上到下是：
 
@@ -67,14 +73,19 @@
 
 状态栏和闸门卡把上面两套口径写在页面上。红灯个数来自 `boardSignalsFromFacts`，闸门行来自 `latestVerdicts`。交付前询问仍由 `evaluateVerify` 决定，面板不拿 6 小时窗口给红灯变色。
 
-### 1.5 插件实况
-全局视图里，插件在不在、被调成什么样、配置写在哪，只看「工作流相关插件（进程级共享，只读）」。
+### 1.5 插件配合与插件实况
 
-原先放在最上面的「工作流插件缝合」已从面板拿掉。那张卡读 `item.status.installed`、`overallAligned`、`diagnoses[].aligned`，接口实际给的是顶层 `installed`、`driftCount`、`diagnoses[].hasDrift`，胶囊会停在「未检测到」和「存在待调优项」，并且和只读插件卡重复。
+「插件配合」读的是 `diagnosePluginAlignment()`。`arch` 响应里带 `stitchDiagnose`。刷新走 `POST` action `stitch-diagnose`。推荐片段走 `stitch-snippet`，只展示，不写入 profile。
 
-`stitch-diagnose`、`stitch-snippet`、`full-stitch-config`、`stitch-blueprint` 仍挂在 `lib/route.js`，面板不再画按钮。`auditStitchStatus()`、`diagnosePluginAlignment()`、`generateFullStitchConfig()` 仍在 `lib/services/`。推荐补丁不从面板展示，也不由面板写进 profile。
+一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。没装上也算 `hasDrift`。配置键是在 profile 的 `cordis.patch.yml` 里做子串查找，不比对推荐值。蓝图里 `configs` 为空的插件，漂移只来自没装上。
 
-工作区视图同样拿掉了三张卡。流水线的健康分来自 `getWorkspaceVerdicts`，它读 `verdict` 字符串，而 `dsh-gate` 落下的是 `pass` / `exit`。记忆热身会写共享记忆目录。跨区信封只组包，卡片文案却像在派发。`pipeline-status`、`auto-reflow`、`match-task`、`memory-warmup`、`memory-status`、`cross-task-prepare` 仍挂在路由上。`arch` 响应里的 `pipelineView`、`memoryStatus`、`stitch` 仍计算，面板不画。
+这张卡不读 `item.status.installed`、`overallAligned`、`diagnoses[].aligned`。那些字段接口不返回。旧的「工作流插件缝合」卡因此没有放回来。
+
+进程里启用了哪些、被调成什么样、配置写在哪，仍看「工作流相关插件（进程级共享，只读）」。两张卡不是同一份名单：配合面跟着 `WORKFLOW_STITCH_BLUEPRINT`，只读清单跟着 `lib/plugins.js` 的工作流相关插件。
+
+`full-stitch-config` 与 `stitch-blueprint` 仍挂在 `lib/route.js`。`generateFullStitchConfig()` 仍是另一份手写片段，键集合和蓝图不同，面板不展示它，也不写入 profile。
+
+工作区视图同样拿掉了三张卡。流水线的健康分来自 `getWorkspaceVerdicts`，它读 `verdict` 字符串，而 `dsh-gate` 落下的是 `pass` / `exit`。记忆热身会写共享记忆目录。跨区信封只组包，卡片文案却像在派发。`pipeline-status`、`auto-reflow`、`match-task`、`memory-warmup`、`memory-status`、`cross-task-prepare` 仍挂在路由上。`arch` 响应里的 `pipelineView`、`memoryStatus` 仍计算，面板不画。同一响应里的 `stitchDiagnose` 画在「插件配合」上；`stitch` 仍是 `auditStitchStatus()`。
 
 ---
 
@@ -94,7 +105,7 @@
 │   ├── global-arch.js   # 全局架构层配置读写
 │   ├── verdicts.js      # 交付动作识别与 6 小时合格 verdict
 │   ├── scheme.mjs       # 方案合并、六种文档方法、DEFAULT_GATES
-│   ├── services/        # 记忆热身、跨区信封、缝合体检仍在，面板不挂按钮
+│   ├── services/        # 记忆热身、跨区信封仍在；配合面读 stitch-diagnose / stitch-snippet
 │   └── …                # policy、route、runner、injections 等
 ├── test/                # node:test，入口是 npm test（test/*.test.js）
 ├── scripts/             # 本仓治理脚本

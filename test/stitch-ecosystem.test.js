@@ -87,6 +87,36 @@ test('auditStitchStatus: 扫描当前环境生态插件与就绪状态', () => {
   assert.equal(res.items.length, res.summary.total)
 })
 
+test('配合字段：能力、交接、成本口径随诊断返回，成本文案不含数字', () => {
+  const diag = diagnosePluginAlignment()
+  assert.equal(typeof diag.driftCount, 'number')
+  assert.ok(diag.summary)
+  assert.equal(typeof diag.summary.ready, 'number')
+  assert.equal(diag.summary.total, diag.diagnoses.length)
+  assert.equal(diag.driftCount, diag.diagnoses.filter((d) => d.hasDrift).length)
+  const axes = new Set()
+  for (const d of diag.diagnoses) {
+    assert.equal(typeof d.installed, 'boolean')
+    assert.equal(typeof d.hasDrift, 'boolean')
+    assert.equal(typeof d.capability, 'string')
+    assert.ok(d.capability.length > 0)
+    assert.equal(typeof d.handoff.plugin, 'string')
+    assert.equal(typeof d.handoff.gap, 'string')
+    assert.ok(Array.isArray(d.cost.axes) && d.cost.axes.length > 0)
+    for (const axis of d.cost.axes) {
+      assert.ok(['context', 'token', 'quota'].includes(axis), axis)
+      axes.add(axis)
+    }
+    assert.equal(/\d/.test(d.cost.posture + d.cost.sole), false, d.id)
+  }
+  assert.ok(axes.has('context'))
+  assert.ok(axes.has('token'))
+  assert.ok(axes.has('quota'))
+  const audit = auditStitchStatus()
+  assert.equal(audit.items.length, diag.diagnoses.length)
+  assert.equal(audit.items[0].capability, diag.diagnoses[0].capability)
+})
+
 test('diagnosePluginAlignment: 精确识别插件配置对齐与配置漂移', () => {
   const diagAll = diagnosePluginAlignment()
   assert.equal(diagAll.ok, true)

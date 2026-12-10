@@ -678,6 +678,11 @@ export function apply (ctx, config = {}) {
         injections: injectionBoard({ workspaces: listWorkspaceRecords() }),
         fingerprint: fp,
         stitch: auditStitchStatus(),
+        stitchDiagnose: (() => {
+          try { return diagnosePluginAlignment() } catch (err) {
+            return { ok: false, message: err.message }
+          }
+        })(),
         memoryStatus: base ? getWorkspaceMemoryStatus(base) : null,
       }
     },
@@ -847,7 +852,7 @@ export function apply (ctx, config = {}) {
     console.warn(msg)
   }
 
-  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled}（工作流方案 + 交付前验证闸，只 ask 不自动拒绝）`)
+  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled}（插件配合 + 交付前验证，只 ask 不自动拒绝）`)
 
   const dispose = () => {
     try { disposePre?.() } catch {}
