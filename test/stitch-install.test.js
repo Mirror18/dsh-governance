@@ -45,7 +45,7 @@ test('dsh-gate 确认后走随插件的安装程序，不调用 dsh plugin add',
   })
   assert.equal(preview.items[0].approve, false)
   assert.equal(preview.items[0].installable, true)
-  assert.match(preview.items[0].message, /没有 approve/)
+  assert.match(preview.items[0].message, /不转发 approve/)
   const applied = await applyStitchInstall('dsh-gate', true, {
     run: async () => { pluginAdd = true; return { exit: 0, stdout: '', stderr: '' } },
     installGate: () => { placed = true; present = true; return { installed: true, message: '已链接' } },

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * dsh-gate 外壳。五个子命令的判定在 lib/gate.mjs，本进程只负责打印和退出。
- * 插件 lib/runner.mjs 用 spawn 调的就是 init / plan / gate / verify / audit。
- * 没有 approve。人审在治理环的闸门行上点「确认批准」。本外壳不写 agent/gate-approvals.json。
+ * dsh-gate 外壳。
+ * init / plan / gate / verify / audit 的判定在 lib/gate.mjs，本进程只负责打印和退出。
+ * approve 复用 lib/gate-approve.mjs：执行这个子命令就是确认，写入本区 agent/gate-approvals.json。
+ * 插件 lib/runner.mjs 不转发 approve。
  */
 import { ACTIONS } from '../lib/gate.mjs'
+import { approveDeclaredGate } from '../lib/gate-approve.mjs'
 
 const [action, ...args] = process.argv.slice(2)
-const names = Object.keys(ACTIONS)
+const names = [...Object.keys(ACTIONS), 'approve']
 
 function fail (text) {
   process.stderr.write(text.endsWith('\n') ? text : text + '\n')
@@ -16,18 +18,25 @@ function fail (text) {
 
 if (!action || action === '-h' || action === '--help') {
   fail(
-    '用法: dsh-gate <init|plan|gate|verify|audit> [参数]\n' +
-    '人审在治理环的闸门行上点「确认批准」。本外壳不写 agent/gate-approvals.json。'
+    '用法: dsh-gate <init|plan|gate|verify|audit|approve> [参数]\n' +
+    'approve <闸门名> 按 VERIFY.md 里的脚本写入本区 agent/gate-approvals.json。\n' +
+    '治理环闸门行上的「确认批准」写的是同一份记录。'
   )
 }
 
 if (action === 'approve') {
-  fail('本外壳不执行 approve，也不写 agent/gate-approvals.json。人审在治理环的闸门行上点「确认批准」。')
+  const gateName = args[0]
+  if (typeof gateName !== 'string' || gateName === '') fail('用法: dsh-gate approve <闸门名>')
+  const result = approveDeclaredGate(process.cwd(), gateName, { confirm: true })
+  if (result.ok !== true || result.written !== true) fail(result.message || '没有写入人审记录')
+  const line = result.message || ('已写入 ' + gateName)
+  process.stdout.write(line.endsWith('\n') ? line : line + '\n')
+  process.exit(0)
 }
 
 const fn = ACTIONS[action]
 if (typeof fn !== 'function') {
-  fail('未知子命令: ' + action + '\n可用: ' + names.join(', ') + '\n没有 approve。')
+  fail('未知子命令: ' + action + '\n可用: ' + names.join(', '))
 }
 
 const out = action === 'audit'
