@@ -8,7 +8,7 @@
 
 - 全局视图第一张卡是「插件配合」。一行一个蓝图插件。在位看 `installed` / `dataReady`，就绪个数看 `summary.ready`，漂移看 `hasDrift` / `driftCount`。能力、交接、缺口、成本口径在同一行。成本不写数字，不另开卡。
 - 「刷新配合」走 `stitch-diagnose`。「看推荐片段」走 `stitch-snippet`，只展示，不写入 profile。「准备写入」先给出差异，「确认写入」才改 `cordis.patch.yml` 里该插件的推荐键。文件缺失、符号链接或不是 `- id:` 分段时不写。`arch` 响应带 `stitchDiagnose`。
-- 漂移按嵌套值比对，不再用键名子串。没装上本身不算漂移。同一张卡的「成本叠注入」只写已有口径，不报 Token 数。
+- 漂移按嵌套值比对，不再用键名子串。没装上本身不算漂移。看板的 `allowClaimFromLinkedRoots` 和 `isolation` 读 `~/.dsh/dsh-taskboard.json`，面板不改这份台账；patch 里已经有的认领键可以确认后改。补丁只核对 profile 的 `patches/` 和 `pnpm-workspace.yaml`，不生成补丁。`dsh-gate` 的进程外判定看探测路径，人审哈希不比对、不写入。`dsh-context` 的前后缀若写在 `cordis.patch.yml` 里，按空或非空标成未叠上或会叠上，不展示正文；没写进 YAML 时仍是可能叠上，并写明设置页路径。成本不报 Token 数。
 - 蓝图补上 `dsh-squeeze`、`billion-context`、`dsh-context`、`dsh-planning-with-files`、`@liustack/modsearch`，以及每项的 `capability` / `handoff` / `cost`。`configs` 为空的项不因没装上而算漂移。
 - 全局架构默认说明改成这句主线，并加一条 `cooperation` id `cost`。定位字段现在叫「这个插件做什么」。
 - 工作区视图仍是状态栏、首次搭建或架构已锁定、目录指纹、闸门。自定义闸门的保存和新增仍不看锁定。

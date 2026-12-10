@@ -68,6 +68,19 @@ test('不是 - id: 分段时拒绝整文件重写', () => {
   assert.match(edited.message, /不会整文件重写/)
 })
 
+test('patch 里已有的看板键可以改，没有的键不会被造出来', () => {
+  const text = '- id: taskboard\n  allowClaimFromLinkedRoots: false\n  note: keep\n'
+  const edited = editProfileText(text, 'dsh-taskboard')
+  assert.equal(edited.writable, true)
+  assert.deepEqual(edited.changes.map((change) => change.key), ['allowClaimFromLinkedRoots'])
+  assert.match(edited.text, /allowClaimFromLinkedRoots: true/)
+  assert.match(edited.text, /note: keep/)
+  assert.equal(edited.text.includes('isolation'), false)
+  const absent = editProfileText('- id: other\n  keep: yes\n', 'dsh-taskboard')
+  assert.equal(absent.writable, false)
+  assert.match(absent.message, /不会为看板新造/)
+})
+
 test('推荐项不在 cordis.patch.yml 的插件不写 profile', () => {
   const edited = editProfileText('- id: gate\n  architecture: out-of-process\n', 'dsh-gate')
   assert.equal(edited.writable, false)

@@ -142,9 +142,56 @@ test('diagnose 按嵌套值判断漂移，注释和未装上都不造成假漂�
   assert.equal(byKey.storageScope.actual, 'global')
   assert.equal(byKey.memoryView.matches, true)
   assert.equal(diag.diagnoses[0].hasDrift, true)
-  const gate = diagnosePluginAlignment('dsh-gate', { sourceText })
-  assert.equal(gate.diagnoses[0].configs.every((cfg) => cfg.valueStatus === 'outside'), true)
-  assert.equal(gate.diagnoses[0].hasDrift, false)
+  const gate = diagnosePluginAlignment('dsh-gate', { sourceText, ledger: { ok: false, missing: true, reason: '没有台账' }, sitePatches: {} })
+  const arch = gate.diagnoses[0].configs.find((cfg) => cfg.key === 'architecture')
+  const token = gate.diagnoses[0].configs.find((cfg) => cfg.key === 'approvalToken')
+  assert.equal(arch.writable, false)
+  assert.match(arch.writeBlock, /不改 AGENTS.md/)
+  assert.equal(token.matches, null)
+  assert.match(token.writeBlock, /代人批准/)
+})
+
+test('看板台账、补丁和前后缀按真实位置核对，面板不写台账和补丁', () => {
+  const sourceText = [
+    '- id: taskboard',
+    '  allowClaimFromLinkedRoots: false',
+    '- id: dsh-context',
+    '  systemPromptPrefix: ""',
+    '  systemPromptSuffix: ""',
+    '',
+  ].join('\n')
+  const ledgerText = JSON.stringify({ settings: { isolation: 'worktree', allowClaimFromLinkedRoots: true } })
+  const sitePatches = {
+    rows: [{ pkg: 'dsh-taskboard@0.10.1', file: 'patches/dsh-taskboard@0.10.1.patch' }],
+    'patches/dsh-taskboard@0.10.1.patch': { present: false, registered: true },
+    'patches/dsh-streamfold@0.7.14.patch': { present: true, registered: true },
+  }
+  const board = diagnosePluginAlignment('dsh-taskboard', { sourceText, ledgerText, sitePatches })
+  const claim = board.diagnoses[0].configs.find((cfg) => cfg.key === 'allowClaimFromLinkedRoots')
+  const isolation = board.diagnoses[0].configs.find((cfg) => cfg.key === 'isolation')
+  const capture = board.diagnoses[0].configs.find((cfg) => cfg.key === 'turnErrorCapture')
+  assert.equal(claim.matches, false)
+  assert.equal(claim.actual, false)
+  assert.equal(claim.writable, true)
+  assert.match(claim.livesAt, /cordis.patch.yml/)
+  assert.equal(isolation.matches, true)
+  assert.equal(isolation.writable, false)
+  assert.match(isolation.writeBlock, /不写/)
+  assert.equal(capture.matches, false)
+  assert.match(capture.writeBlock, /不会生成或覆盖补丁/)
+  const fold = diagnosePluginAlignment('dsh-streamfold', { sourceText, ledgerText, sitePatches })
+  assert.equal(fold.diagnoses[0].patches[0].matches, true)
+  const overlap = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+  ], parseIdBlocks(sourceText))
+  const prefix = overlap.findings.find((item) => item.id === 'dsh-context-prefix')
+  assert.equal(prefix.stacked, 'no')
+  const filled = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+  ], parseIdBlocks('- id: dsh-context\n  systemPromptPrefix: SECRETTEXT\n'))
+  const yes = filled.findings.find((item) => item.id === 'dsh-context-prefix')
+  assert.equal(yes.stacked, 'yes')
+  assert.equal(yes.detail.includes('SECRETTEXT'), false)
 })
 
 test('成本叠注入只写口径，不写数字', () => {
@@ -170,6 +217,7 @@ test('成本叠注入只写口径，不写数字', () => {
   assert.equal(overlap.findings.find((item) => item.id === 'billion-context-stack').stacked, 'yes')
   assert.equal(overlap.findings.find((item) => item.id === 'modsearch-quota').stacked, 'yes')
   assert.equal(overlap.findings.find((item) => item.id === 'dsh-context-prefix').stacked, 'possible')
+  assert.match(overlap.findings.find((item) => item.id === 'dsh-context-prefix').detail, /dsh-context/)
 })
 
 test('没有 confirm 不写入 profile', () => {

@@ -1134,7 +1134,7 @@ try {
                 'data-on': driftCount === 0 ? 'true' : undefined,
               }, '漂移 ' + driftCount)),
           h('p', { className: 'govx-hint' },
-            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount，只数 cordis.patch.yml 里推荐值和读到的值不一致、或键缺失的行。没装上本身不算漂移。不在这份文件里的键不对它判漂移。'),
+            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount。cordis.patch.yml 里的键按嵌套值比。看板台账、补丁是否登记、CLI 是否在探测路径上，能读到就比，比不上就写在这一行。人审哈希不对某一区做比对。没装上本身不算漂移。'),
           diagLive && diagLive.profileReadable === false
             ? h('p', { className: 'govx-hint' }, diagLive.profileNote || '读不到 profile 的 cordis.patch.yml，不能按值判断漂移，也不能写入。')
             : null,
@@ -1166,9 +1166,7 @@ try {
                 if (value === null || value === undefined) return '没有这个键'
                 try { return JSON.stringify(value) } catch { return String(value) }
               }
-              const drifted = Array.isArray(d.configs) ? d.configs.filter((c) => c && c.matches === false) : []
-              const outside = Array.isArray(d.configs) ? d.configs.filter((c) => c && c.valueStatus === 'outside') : []
-              const canApply = Array.isArray(d.configs) && d.configs.some((c) => String(c && c.targetFile || '').includes('cordis.patch.yml'))
+              const canApply = Array.isArray(d.configs) && d.configs.some((c) => c && c.writable === true)
               const preview = state.applyPreview && state.applyPreview.pluginId === d.id ? state.applyPreview : null
               return h('div', { className: 'govx-cap', key: d.id },
                 h('div', { className: 'govx-cap-head' },
@@ -1198,17 +1196,21 @@ try {
                 d.installed !== true && d.installCmd
                   ? h('p', { className: 'govx-hint' }, '安装：', h('code', null, d.installCmd))
                   : null,
-                drifted.length > 0
-                  ? h('div', null,
-                    h('p', { className: 'govx-hint' }, '推荐值和读到的值不一致：'),
-                    drifted.map((c) => h('p', { className: 'govx-hint', key: c.key },
-                      h('code', null, c.key),
-                      ' 现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended))))
+                Array.isArray(d.configs) && d.configs.length > 0
+                  ? h('div', null, d.configs.map((c) => h('p', { className: 'govx-hint', key: c.key },
+                    h('code', null, c.key),
+                    ' 在 ' + (c.livesAt || c.targetFile || '—'),
+                    c.matches === true ? '。与推荐一致。' : '',
+                    c.matches === false ? '。现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended) + '。' : '',
+                    c.matches == null ? '。' + (c.note || '不能比对。') : '',
+                    c.writable === true ? '' : (c.writeBlock ? ' 不写入：' + c.writeBlock : ''))))
                   : null,
-                outside.length > 0
-                  ? h('p', { className: 'govx-hint' },
-                    '这些键不在 cordis.patch.yml，面板不对它们判漂移，也不写入：'
-                    + outside.map((c) => c.key).join('、'))
+                Array.isArray(d.patches) && d.patches.length > 0
+                  ? h('div', null, d.patches.map((p) => h('p', { className: 'govx-hint', key: p.id },
+                    h('code', null, p.file),
+                    ' 在 ' + (p.livesAt || p.file),
+                    p.matches === true ? '。已登记。' : '。还没同时满足「文件在、且已登记」。',
+                    ' 不写入：' + (p.writeBlock || '面板不生成补丁。'))))
                   : null,
                 h('div', { className: 'govx-row' },
                   h('button', {

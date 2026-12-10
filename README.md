@@ -77,11 +77,19 @@
 
 「插件配合」读的是 `diagnosePluginAlignment()`。`arch` 响应里带 `stitchDiagnose`。刷新走 `POST` action `stitch-diagnose`。推荐片段走 `stitch-snippet`，只展示，不写入 profile。
 
-一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。漂移只发生在 `file` 含 `cordis.patch.yml` 的键上：按 `- id:` 分段读出嵌套值，和推荐值比。推荐对象只要求列出的字段一致，旁边多出来的键不算漂移。键缺失或值不同，`matches` 为 false。注释里出现键名不算已配置。没装上本身不算漂移。不在 `cordis.patch.yml` 里的键（例如 `dsh-gate` 的 `architecture`、看板的 `isolation`）`valueStatus` 是 `outside`，不参与漂移，面板也不写它们。
+一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。`file` 就是 `cordis.patch.yml` 的键，按 `- id:` 分段读出嵌套值再和推荐值比。推荐对象只要求列出的字段一致，旁边多出来的键不算漂移。注释里出现键名不算已配置。没装上本身不算漂移。
+
+不单在这份 YAML 里的项，行上写它实际在哪、对不对、为什么不能写：
+
+- `allowClaimFromLinkedRoots`：若 `cordis.patch.yml` 里已经有这个键，确认后只改这个键。否则读 `~/.dsh/dsh-taskboard.json`。台账里没有这个键时，按能力矩阵的默认「关」来比。面板不改台账，也不为看板新造一段 patch。
+- `isolation`：只读同一份台账。文档没写缺省值，键不在就不判成 `worktree`。面板不写台账，因为看板自己也在写它。
+- `turnErrorCapture` 和 streamfold 的站点补丁：只核对 `profile/patches/` 里的文件是不是普通文件，以及 `pnpm-workspace.yaml` 有没有登记。蓝图没有补丁正文，面板不生成、不覆盖补丁。
+- `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`，也不安装 CLI。
+- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`，只能由终端 `dsh-gate approve` 写入。面板不对某一区的哈希做比对，也不写入。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
 
-同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩、`dsh-context` 的前后缀（启发式估算，不是账单；正文不在这份 YAML 里，所以不报 Token 数），以及 modsearch 的 `fetchProvider`。`stacked` 是 `yes`、`no` 或 `possible`。
+同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩，以及 modsearch 的 `fetchProvider`。`dsh-context` 的前后缀如果写在 `cordis.patch.yml` 的 `dsh-context` 或 `context` 段（`systemPromptPrefix` / `systemPromptSuffix`，或带 `prompt` 的同名键，也可以在 `config` 下），空值是「未叠上」，有正文是「会叠上」。面板不展示这段正文，也不报 Token 数。设置页「设置 → 插件 → dsh-context → Configuration」里的前后缀如果没写进这份 YAML，本仓库没有它的落盘路径，仍是「可能叠上」。用量仍是启发式估算，不是账单。
 
 这张卡不读 `item.status.installed`、`overallAligned`、`diagnoses[].aligned`。那些字段接口不返回。旧的「工作流插件缝合」卡因此没有放回来。
 
