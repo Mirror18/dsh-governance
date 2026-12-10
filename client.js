@@ -86,11 +86,6 @@ try {
 .govx-textarea { width: 100%; box-sizing: border-box; min-height: 190px; resize: vertical; font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.45; padding: 9px 10px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-textarea:focus { outline: none; border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
 .govx-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
-@media (max-width: 760px) {
-  .govx-split { grid-template-columns: 1fr; }
-  .govx-lead, .govx-lanes { grid-template-columns: 1fr; }
-  .govx-marks { grid-template-columns: 1fr 1fr; }
-}
 .govx-wslist { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); max-height: 620px; overflow-y: auto; }
 .govx-ws { appearance: none; cursor: pointer; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; }
 .govx-ws:hover { background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
@@ -148,6 +143,11 @@ try {
 .govx-textarea-s { min-height: 52px; }
 .govx-details > summary { cursor: pointer; color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; }
 .govx-details[open] > summary { margin-bottom: 6px; }
+@media (max-width: 760px) {
+  .govx-split { grid-template-columns: 1fr; }
+  .govx-lead, .govx-lanes { grid-template-columns: 1fr; }
+  .govx-marks { grid-template-columns: 1fr 1fr; }
+}
 `
 
       function ensureStyle() {

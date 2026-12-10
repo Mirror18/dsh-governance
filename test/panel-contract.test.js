@@ -102,21 +102,30 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
 })
 
 test('面板：打开就看见三条业务，配合卡里再分成这三段', () => {
-  const page = client.slice(client.indexOf("return h('div', { className: 'govx-page' }"))
+  const page = client.slice(client.lastIndexOf("return h('div', { className: 'govx-page' }"))
   for (const line of ['这些插件怎么配合', '人怎么管理这套配合', '哪里在省成本']) {
     assert.match(page, new RegExp(line))
   }
-  assert.match(page, /govx-lead/)
-  assert.match(page, /会叠上、可能叠上、未叠上/)
+  const lead = page.slice(page.indexOf("className: 'govx-lead'"), page.indexOf('isGlobal'))
+  for (const line of ['这些插件怎么配合', '人怎么管理这套配合', '哪里在省成本']) {
+    assert.match(lead, new RegExp(line))
+  }
+  assert.match(lead, /会叠上、可能叠上、未叠上/)
   const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
   assert.match(card, /这些插件怎么配合/)
   assert.match(card, /人怎么管理这套配合/)
   assert.match(card, /哪里在省成本/)
-  assert.match(card, /govx-lanes/)
+  assert.match(card, /className: 'govx-lanes'/)
   assert.match(card, /确认写入/)
   assert.match(card, /确认安装/)
-  assert.match(client, /govx-review/)
-  assert.match(client, /govx-marks/)
+  assert.match(client, /className: 'govx-review'/)
+  assert.match(client, /className: 'govx-marks'/)
+  const css = client.slice(client.indexOf('const CSS'), client.indexOf('function ensureStyle'))
+  const narrow = css.slice(css.lastIndexOf('@media (max-width: 760px)'))
+  assert.ok(css.indexOf('.govx-lanes {') < css.lastIndexOf('@media (max-width: 760px)'))
+  assert.ok(css.indexOf('.govx-marks {') < css.lastIndexOf('@media (max-width: 760px)'))
+  assert.match(narrow, /\.govx-lead, \.govx-lanes \{ grid-template-columns: 1fr; \}/)
+  assert.match(narrow, /\.govx-marks \{ grid-template-columns: 1fr 1fr; \}/)
 })
 
 test('面板入口叫治理环，第一张卡仍是插件配合', () => {
