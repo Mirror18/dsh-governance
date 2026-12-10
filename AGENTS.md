@@ -30,7 +30,7 @@ DSH 每次在本目录启动会话都会自动加载本文件；关于本插件�
 ```
 .
 ├── index.js             # Cordis 插件入口：注册 pre-execute 钩子、挂载 Web API 路由、生命周期清理
-├── client.js            # 前端 Web 插件：侧栏「项目架构」，全局视图第一张是「插件配合」
+├── client.js            # 前端 Web 插件：侧栏、页标题、设置页签都是「插件缝合」，第一张卡是「插件配合」
 ├── package.json         # 插件元数据（name: dsh-governance, link: 模式安装）
 ├── icon.svg             # 面板图标
 ├── lib/                 # 核心逻辑模块

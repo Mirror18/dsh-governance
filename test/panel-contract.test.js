@@ -93,6 +93,19 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   }
 })
 
+test('面板入口叫插件缝合，第一张卡仍是插件配合', () => {
+  assert.equal((client.match(/label: \(\) => '插件缝合'/g) || []).length, 2)
+  assert.match(client, /govx-h2' \}, '插件缝合'/)
+  assert.match(client, /配合与工作区/)
+  assert.match(client, /全局配合（本机一份）/)
+  assert.match(client, /全局说明（本机一份，可调）/)
+  assert.match(client, /保存全局说明/)
+  assert.match(client, /插件配合/)
+  for (const gone of ['项目架构', '项目整体架构', '治理环', '架构节点', '全局架构层', '保存全局架构']) {
+    assert.equal(client.includes(gone), false, gone)
+  }
+})
+
 test('面板：自定义闸门的保存和新增仍不看锁定', () => {
   assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => saveGate\(gate\)/)
   assert.match(client, /disabled: state\.busy \|\| !state\.newGate\.name \|\| !state\.newGate\.script/)

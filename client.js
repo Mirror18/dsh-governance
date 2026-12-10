@@ -1,4 +1,4 @@
-// dsh-governance 设置面板（浏览器侧）：**项目整体架构看板**。
+// dsh-governance 设置面板（浏览器侧）：侧栏、页标题、设置页签都叫「插件缝合」。
 // 手写在 dsh 模块加载器格式里；整文件包在 try 里，出错也不会拖垮宿主 web。
 //
 // 这个插件的事情：缝合 DSH 里的各个插件，管它们怎么配合，管人怎么管理这套配合，
@@ -8,15 +8,15 @@
 //
 // 约束怎么划（不是插件的目的）：
 //  - 记忆体 / Wiki 规则 / CLI / 看板是本机一份、全项目共享的设施，只读体检，没有勾选框；
-//  - 全局架构层把各工作区里重复且不可更改的说明上提成一份可调文字；
+//  - 「全局说明」把各工作区里重复且不可更改的说明上提成一份可调文字；
 //    定位、插件联动、验收说明在面板里分段改，JSON 只是高级入口；
 //  - 「交付动作人审提醒」与宿主 DSH 原生 approval/policy 重复 → 已删除（不再有 toggle）；
 //  - 闸门「验收通过条件」可在页面修改（写进本区 docs.gates.add 的 pass 描述）；
-//  - 项目架构可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
+//  - 文档方法可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
 //    用通用型目录关键字宽松识别，声明永远优先，不改写 docs.method）；
 //  - 每个项目只定「文档按哪套知识库方法搭」：选预设只影响第一次搭建，跑过会话即锁定，
 //    之后靠派发整理任务到该工作区，由它自己的 agent 去改；
-//  - D-39（m02544）：共有且各区改不了的内容只在「全局架构层」节点显示，工作区视图不显示；
+//  - D-39（m02544）：共有且各区改不了的内容只在「全局配合」节点显示，工作区视图不显示；
 //    识别规则内置只读、人类可读；闸门分「通用（根目录总表，只读）+ 本区自定义（可编辑）」；
 //    全局 AGENTS.md / skills 只读展示，它们的调整会实际影响项目。
 try {
@@ -281,7 +281,7 @@ try {
 
         React.useEffect(() => { load() }, [load])
 
-        // 选节点：GLOBAL_NODE 是「全局架构层」，其余是工作区标题。
+        // 选节点：GLOBAL_NODE 是「全局配合」，其余是工作区标题。
         const select = React.useCallback((node) => {
           if (node !== GLOBAL_NODE) {
             try { window.localStorage.setItem(WS_STORE_KEY, node) } catch {}
@@ -354,7 +354,7 @@ try {
           setState((s) => ({ ...s, last: { ok: true, message: copied ? ('已复制：' + cmd) : ('请手动执行：' + cmd) } }))
         }, [])
 
-        // ------------------------------------------------ 全局架构层：分段文字是主入口，JSON 只是高级入口
+        // ------------------------------------------------ 全局说明：分段文字是主入口，JSON 只是高级入口
         const patchDraft = React.useCallback((fn) => {
           setState((s) => {
             const base = s.globalDraft && typeof s.globalDraft === 'object' ? s.globalDraft : {}
@@ -475,7 +475,7 @@ try {
 
         if (state.phase === 'loading') {
           return h('div', { className: 'govx-page' },
-            h('p', { className: 'govx-hint' }, '正在读取项目整体架构…'))
+            h('p', { className: 'govx-hint' }, '正在读取插件缝合…'))
         }
         if (state.phase === 'error') {
           return h('div', { className: 'govx-page' },
@@ -519,13 +519,13 @@ try {
           className: 'govx-ws', 'data-active': String(isGlobal),
           onClick: () => select(GLOBAL_NODE),
         },
-        h('span', { className: 'govx-ws-name' }, '全局架构层（本机一份）'),
+        h('span', { className: 'govx-ws-name' }, '全局配合（本机一份）'),
         h('span', { className: 'govx-ws-meta' },
           h('span', { className: 'govx-dot', 'data-ok': true }),
           h('span', null, '本机一份 · 可调')))
 
         const wsColumn = h('aside', { className: 'govx-wslist' },
-          h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '架构节点'),
+          h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '配合与工作区'),
           globalNode,
           h('div', { className: 'govx-label', style: { padding: '8px 9px 6px' } },
             '工作区（' + workspaces.length + '）'),
@@ -626,7 +626,7 @@ try {
               h('code', null, c.file),
               ' — ' + c.role + '（' + c.by + '）'))))
 
-        // ------------------------------------------- 全局架构层：定位 / 联动 / 验收说明可编辑，JSON 是高级入口
+        // ------------------------------------------- 全局说明：定位 / 联动 / 验收说明可编辑，JSON 是高级入口
         const draft = state.globalDraft && typeof state.globalDraft === 'object' ? state.globalDraft : {}
         const draftCoop = Array.isArray(draft.cooperation) ? draft.cooperation : coop
         const draftPasses = draft.gatePasses && typeof draft.gatePasses === 'object' && !Array.isArray(draft.gatePasses)
@@ -655,7 +655,7 @@ try {
         const globalCard = h('section', { className: 'govx-card', 'data-accent': isGlobal },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '全局架构层（本机一份，可调）'),
+              h('div', { className: 'govx-label' }, '全局说明（本机一份，可调）'),
               h('p', { className: 'govx-hint' },
                 '上面那张「插件配合」才是在管配合。这里改的是所有区看到的说明，不改判定，也不改别的插件的配置。'
                 + (ga.display ? (' 文件：' + ga.display) : ''))),
@@ -761,7 +761,7 @@ try {
             h('button', {
               className: 'govx-btn', 'data-primary': true,
               disabled: state.busy || !state.globalDirty || !!state.globalJsonError, onClick: saveGlobal,
-            }, state.busy ? '保存中…' : '保存全局架构'),
+            }, state.busy ? '保存中…' : '保存全局说明'),
             state.globalDirty ? h('span', { className: 'govx-pill', 'data-warn': true }, '未保存') : null))
 
         // ------------------------------------------- 识别规则（内置只读，人类可读）
@@ -881,7 +881,7 @@ try {
         if (isGlobal) {
           archCard = h('section', { className: 'govx-card' },
             h('p', { className: 'govx-hint' },
-              '当前看的是全局架构层（左侧第一个节点）。选一个工作区，就能看到它的首次搭建 / 锁定状态、闸门与目录指纹。'))
+              '当前看的是全局配合（左侧第一个节点）。选一个工作区，就能看到它的首次搭建 / 锁定状态、闸门与目录指纹。'))
         } else if (!chosen || chosen.present === false) {
           archCard = h('section', { className: 'govx-card' },
             h('p', { className: 'govx-hint' },
@@ -1063,7 +1063,7 @@ try {
         // 第二套 toggle 会造成「面板显示关、宿主仍弹窗」的判断分叉（0.11.0 删除）。
         // D-39（m02544）：视图分离。
         //  - 共享且各区改不了的（共享设施 / 工作流插件 / 全局架构 / 识别规则 / 全局注入）
-        //    只在「全局架构层」节点显示；
+        //    只在「全局配合」节点显示；
         //  - 工作区视图只显示本区的东西：状态栏、首次搭建/锁定与派发、目录指纹、闸门。
         //    记忆热身、跨区信封不在面板上画；对应 POST action 仍由 lib/route.js 挂着。
         // 配合管理面读 stitch-diagnose：installed、dataReady、hasDrift、driftCount、summary.ready。
@@ -1210,7 +1210,7 @@ try {
         return h('div', { className: 'govx-page' },
           h('header', { className: 'govx-header' },
             h('div', null,
-              h('h2', { className: 'govx-h2' }, '项目整体架构'),
+              h('h2', { className: 'govx-h2' }, '插件缝合'),
               h('p', { className: 'govx-sub' },
                 isGlobal
                   ? '缝合各插件，管它们怎么配合，并在聚合能力时省成本。共享设施本机一份、锁定区不在这里改文件，是约束怎么划。'
@@ -1218,7 +1218,7 @@ try {
               h('details', { className: 'govx-details' },
                 h('summary', null, '共享设施为什么不在各区里改'),
                 h('p', { className: 'govx-hint' },
-                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局架构层」。'))),
+                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局配合」。'))),
             h('span', { className: 'govx-pill', 'data-on': 'true' },
               '版本 ' + (status.version || '?') + ' · 人审归宿主')),
 
@@ -1238,11 +1238,11 @@ try {
             { name: 'main', key: PANEL_KEY }, Panel,
           )))
           disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '项目架构' },
+            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '插件缝合' },
             SidebarIcon,
           )))
           disposers.push(ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register(
-            { name: 'settings.plugins.tab', id: 'governance', order: 61, label: () => '治理环' },
+            { name: 'settings.plugins.tab', id: 'governance', order: 61, label: () => '插件缝合' },
             Panel,
           )))
           return () => { for (const d of disposers.reverse()) { try { d() } catch {} } }
