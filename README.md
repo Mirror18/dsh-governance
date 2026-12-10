@@ -35,7 +35,7 @@
 
 点「全局配合」时，右侧卡片顺序是：
 
-1. **插件配合**：主线入口。卡里按「哪里在省成本」「这些插件怎么配合」分段。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行分成能力、交接、成本三格，以及「成本叠注入」。按钮是「刷新配合」「看推荐片段」「准备写入」「准备安装」「准备补齐缺失」。片段只展示，不写入 profile。写入要先看到差异，再按「确认写入」。安装要先看到将执行的 `dsh plugin --profile web add`，再按「确认安装」。`dsh-gate` 没有「确认安装」。成本写在这张卡上，不另开一张卡，也不报 Token 数。
+1. **插件配合**：主线入口。卡里按「哪里在省成本」「这些插件怎么配合」分段。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行分成能力、交接、成本三格，以及「成本叠注入」。按钮是「刷新配合」「看推荐片段」「准备写入」「准备安装」「准备补齐缺失」。片段只展示，不写入 profile。写入要先看到 `before → after`，再按「确认写入」。不在位的一行都有「准备安装」，包括 `dsh-gate`。预览里每一行有自己的命令：插件包是 `dsh plugin --profile web add <包名>`，`dsh-gate` 是 `node bin/install-dsh-gate.mjs --yes`。可以安装时按钮是「确认安装」。预览总说明句写成「确认后才会执行 dsh plugin --profile web add」；`dsh-gate` 不执行这句里的命令，走它自己那一行的安装程序。成本写在这张卡上，口径是「会叠上」「可能叠上」「未叠上」，不另开一张卡，也不报 Token 数。
 2. **全局说明（本机一份，可调）**：说明文字。分段编辑「这个插件做什么」「给所有区看的一句说明」「插件联动」「验收说明」。自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局说明」。这些说明不会去改别的插件，也不参与判定。
 3. **知识库架构识别规则（内置只读）**
 4. **全局注入（AGENTS.md / skills，只读）**
@@ -46,7 +46,7 @@
 
 点某个工作区时，右侧从上到下是：
 
-1. **状态栏**：四格，分别是架构（已锁定 / 可首次搭建）、文档方法（声明与目录是否一致）、人审（待审个数）、闸门（红灯个数）。下面一行写明红灯和交付前询问是两套口径
+1. **状态栏**：四格，分别是架构（已锁定 / 可首次搭建）、文档方法（声明与目录是否一致）、人审（待审个数）、闸门（红灯个数）。下面一行写明红灯和交付前询问是两套口径。760px 及更窄时，页头三格和能力、交接、成本三格改成一列，状态四格改成两列
 2. **首次搭建**或**架构已锁定**
 3. **目录指纹：声明 vs 实况**
 4. **闸门：通用 + 本区自定义**
@@ -57,7 +57,7 @@
 - `~/.dsh/sessions/<projectKey>/` 里已经有会话目录；
 - `agent/workflow.json` 与 `VERIFY.md` 都在（骨架已搭完）。
 
-未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定的工作区不在面板里改文件。胶囊是「已锁定」。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。
+未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定时胶囊是「已锁定」，卡片文案是「锁定区不在这里改文件」。`architectureState` 拦住的是 `applyArchitecture` 再改骨架。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。本区自定义闸门能不能在锁定区从面板改，用户还没定，见 §1.4。
 
 预设下拉读的是 `~/.dsh/dsh-governance/schemes/presets/*.json` 的 `label`。`docs.method` 只接受 `diataxis`、`kcs`、`story-bible`、`code-as-truth`、`sop`、`freeform`。
 
@@ -69,7 +69,9 @@
 - **交付前 ask**（`lib/verdicts.js` 的 `evaluateVerify`）：交付动作是 `git commit` / `git push`、`taskboard_move` 到 `in_review`、`taskboard_execution_report`。跑 `dsh-gate` 本身不会触发这次询问。没有 `VERIFY.md`，或 6 小时内没有仍可用的合格 verdict，就返回 `ask`。合格要同时满足：`pass === true`、`exit === 0`、闸门名、16 位 `criteriaHash`、`startedAt`、脚本还在且哈希未变、`agent/gate-approvals.json` 里有同一哈希。
 - **看板上的「红灯」**（`lib/board-view.js`）：每个闸门只看 `agent/verdicts/` 里最新一份。`pass === false` 或 `exit !== 0` 算红灯；`pass === true` 且 `exit === 0` 算通过。也认 synergy 样本里的 `verdict: PASS|FAIL`。个数等于最新一份判成红灯的闸门数。6 小时窗口不参与这个数。闸门卡上的字是「通过」「红灯」或「尚无判定」。
 
-通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）可以改这句说明，按钮是「保存验收条件」。`pass` 只给人看，判定不读它。每条闸门有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带哈希）。待审的一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」才把 `{ "<闸门名>": { "hash", "approvedAt" } }` 写入该区 `agent/gate-approvals.json`。没有 `confirm: true` 不写。打开面板、加载插件都不写。只批准 `VERIFY.md` 里声明、且落在本区的 `.mjs` / `.js`。脚本改了，旧哈希对不上，这一行重新变成待审。保存和新增自定义闸门目前不检查该区是否已锁定。确认批准也不走那条架构锁定：`architectureState` 只拦住 `applyArchitecture` 改骨架。
+通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）的说明可以改，按钮是「保存验收条件」。`pass` 只给人看，判定不读它，改这句不会让合格 verdict 变松。每条闸门有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带哈希）。待审的一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」，或由人执行随包 `dsh-gate approve <闸门名>`，才把 `{ "<闸门名>": { "hash", "approvedAt" } }` 写入该区 `agent/gate-approvals.json`。两条路是同一份记录。面板这条没有 `confirm: true` 不写。打开面板、加载插件都不写。只批准 `VERIFY.md` 里声明、且落在本区的 `.mjs` / `.js`。合法闸门上这条 CLI 写入当前脚本哈希并成功退出；未声明、路径或区外脚本不写。插件的 `ACTIONS` 和路由的 `GATE_ACTIONS` 都不含 `approve`。面板上没有「复制 approve 命令」。脚本改了，旧哈希对不上，这一行重新变成待审。合格 verdict 仍要 `pass === true`、`exit === 0`、闸门名、16 位 `criteriaHash`、可解析的 `startedAt`、脚本还在且哈希未变、人审记录里的哈希与当前脚本一致。这套条件没有放宽。
+
+「保存验收条件」和「添加自定义闸门」走 `gate-set`，代码不读 `locked`。锁定工作区能不能从面板改自定义闸门，用户还没定。这里只写代码现在不检查这把锁，不把它写成已经允许或已经禁止。人审写入也不读这把锁：`architectureState` 只拦住 `applyArchitecture` 改骨架。
 
 状态栏和闸门卡把上面两套口径写在页面上。红灯个数来自 `boardSignalsFromFacts`，闸门行来自 `latestVerdicts`。交付前询问仍由 `evaluateVerify` 决定，面板不拿 6 小时窗口给红灯变色。
 
@@ -77,7 +79,7 @@
 
 「插件配合」读的是 `diagnosePluginAlignment()`。`arch` 响应里带 `stitchDiagnose`。刷新走 `POST` action `stitch-diagnose`。推荐片段走 `stitch-snippet`，只展示，不写入 profile。
 
-一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。`file` 就是 `cordis.patch.yml` 的键，按 `- id:` 分段读出嵌套值再和推荐值比。推荐对象只要求列出的字段一致，旁边多出来的键不算漂移。注释里出现键名不算已配置。没装上本身不算漂移。
+一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。`file` 就是 `cordis.patch.yml` 的键，按 `- id:` 分段读出嵌套值再和推荐值比。推荐对象只要求列出的字段一致，旁边多出来的键不算漂移。注释里出现键名不算已配置。`installed` 不单独计入 `hasDrift`。`hasDrift` 只在某一项配置或补丁的 `matches === false` 时为真。`configs` 和 `patches` 都空的插件（`dsh-squeeze`、`billion-context`、`dsh-context`、`dsh-planning-with-files`、`@liustack/modsearch`）没装上也是无漂移。`dsh-gate` 的 `architecture` 把探测路径上有没有可执行文件当成 `matches`，没有则这一行有漂移。探测先看 `DSH_GATE_CLI`，再看 `/home/mirror/bin/dsh-gate` 和 `~/bin/dsh-gate`。`approvalToken` 的 `matches` 是空，不计入漂移。
 
 不单在这份 YAML 里的项，行上写它实际在哪、对不对、为什么不能写：
 
@@ -85,7 +87,7 @@
 - `isolation`：只读同一份台账。文档没写缺省值，键不在就不判成 `worktree`。面板不写台账，因为看板自己也在写它。
 - `turnErrorCapture` 和 streamfold 的站点补丁：只核对 `profile/patches/` 里的文件是不是普通文件，以及 `pnpm-workspace.yaml` 有没有登记。蓝图没有补丁正文，面板不生成、不覆盖补丁。
 - `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`。缺的 CLI 用随插件的安装程序链到 `~/bin/dsh-gate` 或 `DSH_GATE_CLI`，不执行 `npm install -g`，也不覆盖已有文件。
-- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`。插件配合这张卡不对某一个工作区的哈希做比对，也不写入。写入在工作区闸门行的「确认批准」。
+- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`。插件配合这张卡不对某一个工作区的哈希做比对，也不写入。写入在工作区闸门行的「确认批准」，或由人执行随包 `dsh-gate approve <闸门名>`。两条路是同一份记录。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
 
@@ -111,20 +113,28 @@
 ├── client.js            # 前端 Web 设置面板（注入 DSH 设置中心 slots）
 ├── package.json         # 插件配置与导出声明
 ├── icon.svg             # 插件图标
+├── bin/
+│   ├── dsh-gate.mjs           # 外壳：五个判定子命令打印并退出；approve 写入人审记录
+│   └── install-dsh-gate.mjs   # 安装程序：不加 --yes 只预览，不覆盖已有文件
 ├── lib/
 │   ├── architecture.js  # 会话探测、锁定、首次搭建写盘
-│   ├── arch-board.js    # 「派发整理任务」的请求体（不直接改已锁定区）
+│   ├── arch-board.js    # 「派发整理任务」的请求体（不直接改已锁定区的骨架）
 │   ├── board-view.js    # 状态栏的不一致、待审、红灯；pipelineView 仍算，面板不画
 │   ├── fingerprint.js   # 目录指纹（声明优先，不改 docs.method）
-│   ├── global-arch.js   # 全局架构层配置读写
+│   ├── gate.mjs         # init / plan / gate / verify / audit 的判定
+│   ├── gate-approve.mjs # 人审写入 agent/gate-approvals.json（面板与外壳共用）
+│   ├── global-arch.js   # 全局说明配置读写
+│   ├── install-dsh-gate.mjs
 │   ├── verdicts.js      # 交付动作识别与 6 小时合格 verdict
 │   ├── scheme.mjs       # 方案合并、六种文档方法、DEFAULT_GATES
 │   ├── services/        # 记忆热身、跨区信封仍在；配合面读 stitch-diagnose / stitch-snippet
 │   └── …                # policy、route、runner、injections 等
 ├── test/                # node:test，入口是 npm test（test/*.test.js）
-├── scripts/             # 本仓治理脚本
+├── scripts/             # 阶段 1 单闸门入口 scripts/dsh-gate.mjs，不是五个子命令
 └── docs/                # Diátaxis 知识库
 ```
+
+方案文件不在本仓库。全局默认和预设在 `~/.dsh/dsh-governance/schemes/`。
 
 ---
 
