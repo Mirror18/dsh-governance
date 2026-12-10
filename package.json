@@ -28,6 +28,7 @@
     "index.js",
     "client.js",
     "lib",
+    "bin",
     "locale",
     "icon.svg",
     "README.md",

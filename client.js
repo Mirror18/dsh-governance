@@ -1270,7 +1270,7 @@ try {
                     '将安装：', h('code', null, d.installCmd),
                     String(d.installCmd).indexOf('dsh plugin --profile web add ') === 0
                       ? '。确认后才执行。'
-                      : '。这不是 dsh 插件包。面板不执行全局安装。')
+                      : '。随插件的安装程序会把 dsh-gate 链到探测路径。不执行 npm install -g。已有文件不覆盖。')
                   : null,
                 Array.isArray(d.configs) && d.configs.length > 0
                   ? h('div', null, d.configs.map((c) => h('p', { className: 'govx-hint', key: c.key },

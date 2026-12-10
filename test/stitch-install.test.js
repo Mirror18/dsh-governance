@@ -20,21 +20,44 @@ test('没有确认不安装', async () => {
   assert.match(result.message, /没有装/)
 })
 
-test('dsh-gate 不从面板安装，确认也不会执行', async () => {
-  const preview = previewStitchInstall('dsh-gate', {
-    audit: () => ({ items: [{ id: 'dsh-gate', installed: false }] }),
-    diagnoses: [],
-  })
-  assert.equal(preview.items[0].installable, false)
-  assert.match(preview.items[0].message, /不执行全局安装/)
-  let called = false
+test('dsh-gate 安装后探测仍不在位，就不算装上', async () => {
   const applied = await applyStitchInstall('dsh-gate', true, {
-    run: async () => { called = true; return { exit: 0, stdout: '', stderr: '' } },
-    audit: () => ({ items: [{ id: 'dsh-gate', installed: false }] }),
+    run: async () => { throw new Error('不应调用 dsh') },
+    installGate: () => ({ installed: false, message: '已有目标，不覆盖' }),
+    audit: () => ({ items: [{ id: 'dsh-gate', installed: false, detail: '没有' }] }),
     diagnoses: [],
   })
   assert.equal(applied.ok, false)
-  assert.equal(called, false)
+  assert.equal(applied.results[0].installed, false)
+  assert.match(applied.message, /仍没有全部/)
+})
+
+test('dsh-gate 确认后走随插件的安装程序，不调用 dsh plugin add', async () => {
+  let pluginAdd = false
+  let placed = false
+  let present = false
+  const preview = previewStitchInstall('dsh-gate', {
+    audit: () => ({ items: [{ id: 'dsh-gate', installed: false }] }),
+    diagnoses: [],
+    home: '/tmp/does-not-matter-home',
+    env: {},
+    root: new URL('..', import.meta.url).pathname,
+  })
+  assert.equal(preview.items[0].approve, false)
+  assert.equal(preview.items[0].installable, true)
+  assert.match(preview.items[0].message, /没有 approve/)
+  const applied = await applyStitchInstall('dsh-gate', true, {
+    run: async () => { pluginAdd = true; return { exit: 0, stdout: '', stderr: '' } },
+    installGate: () => { placed = true; present = true; return { installed: true, message: '已链接' } },
+    audit: () => ({ items: [{ id: 'dsh-gate', installed: present, detail: present ? '执行文件在位' : '没有' }] }),
+    diagnoses: [],
+    home: '/tmp/does-not-matter-home',
+    env: {},
+  })
+  assert.equal(pluginAdd, false)
+  assert.equal(placed, true)
+  assert.equal(applied.ok, true)
+  assert.equal(applied.results[0].installed, true)
 })
 
 test('确认后按蓝图包名调用 dsh plugin add，在位以安装后的探测为准', async () => {

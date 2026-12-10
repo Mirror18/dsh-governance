@@ -84,12 +84,12 @@
 - `allowClaimFromLinkedRoots`：若 `cordis.patch.yml` 里已经有这个键，确认后只改这个键。否则读 `~/.dsh/dsh-taskboard.json`。台账里没有这个键时，按能力矩阵的默认「关」来比。面板不改台账，也不为看板新造一段 patch。
 - `isolation`：只读同一份台账。文档没写缺省值，键不在就不判成 `worktree`。面板不写台账，因为看板自己也在写它。
 - `turnErrorCapture` 和 streamfold 的站点补丁：只核对 `profile/patches/` 里的文件是不是普通文件，以及 `pnpm-workspace.yaml` 有没有登记。蓝图没有补丁正文，面板不生成、不覆盖补丁。
-- `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`，也不安装 CLI。
+- `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`。缺的 CLI 用随插件的安装程序链到 `~/bin/dsh-gate` 或 `DSH_GATE_CLI`，不执行 `npm install -g`，也不覆盖已有文件。
 - `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`，只能由终端 `dsh-gate approve` 写入。面板不对某一区的哈希做比对，也不写入。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
 
-不在位的插件包可以「准备安装」或「准备补齐缺失」。预览列出 `dsh plugin --profile web add <包名>`，并带上把这些插件算成在位之后的成本叠注入。`stitch-install` 必须带 `confirm: true` 才执行。包名只来自蓝图，参数是数组，不是 shell 字符串。装完再探测 `profiles/web/node_modules/<包名>/package.json`。命令退出但包仍不在，不算在位。`dsh-gate` 不走这条命令。它是 CLI，面板不执行 `npm install -g`，也不把没找到的可执行文件说成在位。
+不在位的插件包可以「准备安装」或「准备补齐缺失」。预览列出 `dsh plugin --profile web add <包名>`，并带上把这些插件算成在位之后的成本叠注入。`stitch-install` 必须带 `confirm: true` 才执行。包名只来自蓝图，参数是数组，不是 shell 字符串。装完再探测 `profiles/web/node_modules/<包名>/package.json`。命令退出但包仍不在，不算在位。`dsh-gate` 不走 `dsh plugin add`。它的本体是本包 `bin/dsh-gate.mjs`，五个子命令 `init`、`plan`、`gate`、`verify`、`audit` 的判定在 `lib/gate.mjs`，外壳只打印并退出。没有 `approve`，不写 `agent/gate-approvals.json`。安装程序是 `node bin/install-dsh-gate.mjs`，不加 `--yes` 只预览；`--yes` 或面板「确认安装」才把这个外壳链接到 `~/bin/dsh-gate`，若设置了 `DSH_GATE_CLI` 则链到那个绝对路径。已有文件不覆盖。不依赖 `~/src/dsh-gate`。`scripts/dsh-gate.mjs` 是旧的单闸门入口，不是这五个子命令。
 
 同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩，以及 modsearch 的 `fetchProvider`。`dsh-context` 的前后缀如果写在 `cordis.patch.yml` 的 `dsh-context` 或 `context` 段（`systemPromptPrefix` / `systemPromptSuffix`，或带 `prompt` 的同名键，也可以在 `config` 下），空值是「未叠上」，有正文是「会叠上」。面板不展示这段正文，也不报 Token 数。设置页「设置 → 插件 → dsh-context → Configuration」里的前后缀如果没写进这份 YAML，本仓库没有它的落盘路径，仍是「可能叠上」。用量仍是启发式估算，不是账单。
 
