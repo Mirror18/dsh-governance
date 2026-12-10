@@ -101,6 +101,24 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   }
 })
 
+test('面板：打开就看见三条业务，配合卡里再分成这三段', () => {
+  const page = client.slice(client.indexOf("return h('div', { className: 'govx-page' }"))
+  for (const line of ['这些插件怎么配合', '人怎么管理这套配合', '哪里在省成本']) {
+    assert.match(page, new RegExp(line))
+  }
+  assert.match(page, /govx-lead/)
+  assert.match(page, /会叠上、可能叠上、未叠上/)
+  const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
+  assert.match(card, /这些插件怎么配合/)
+  assert.match(card, /人怎么管理这套配合/)
+  assert.match(card, /哪里在省成本/)
+  assert.match(card, /govx-lanes/)
+  assert.match(card, /确认写入/)
+  assert.match(card, /确认安装/)
+  assert.match(client, /govx-review/)
+  assert.match(client, /govx-marks/)
+})
+
 test('面板入口叫治理环，第一张卡仍是插件配合', () => {
   assert.equal((client.match(/label: \(\) => '治理环'/g) || []).length, 2)
   assert.match(client, /govx-h2' \}, '治理环'/)
