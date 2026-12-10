@@ -1,8 +1,8 @@
 ## 插件配合（2026-12-10，版本号仍是 0.12.0）
 
-人审改到治理环的闸门行：待审时写出闸门名和当前脚本的 16 位哈希，点「确认批准」才写入该区 `agent/gate-approvals.json`。没有确认不写。合格判定仍要脚本哈希与人审记录一致。随包 CLI 的 `dsh-gate approve <闸门名>` 与面板「确认批准」写同一份记录，合法闸门成功退出。插件不转发 `approve`。
+人审改到治理环的闸门行：待审时写出闸门名和当前脚本的 16 位哈希，点「确认批准」才写入该区 `agent/gate-approvals.json`。没有确认不写。合格判定仍要脚本哈希与人审记录一致，这套条件没有放宽。随包 CLI 的 `dsh-gate approve <闸门名>` 与面板「确认批准」写同一份记录，合法闸门成功退出。插件的 `ACTIONS` 和路由的 `GATE_ACTIONS` 都不含 `approve`。面板没有「复制 approve 命令」。
 
-入口名字定为「治理环」：侧栏、页标题、设置页签，以及交付前询问的短句，都用这个名字。左列是「配合与工作区」，第一个节点是「全局配合（本机一份）」。说明卡是「全局说明」，按钮是「保存全局说明」。第一张卡仍是「插件配合」。插件要做的事仍是缝合各个插件、管配合，并在聚合能力时省成本。不在位的插件包可以在这张卡上确认后用 `dsh plugin --profile web add` 装上。`dsh-gate` 用包内 `bin/install-dsh-gate.mjs` 把 `bin/dsh-gate.mjs` 链到探测路径。五个子命令来自 `lib/gate.mjs`。没有 `approve`。已有 CLI 不覆盖。
+入口名字定为「治理环」：侧栏、页标题、设置页签，以及交付前询问的短句，都用这个名字。左列是「配合与工作区」，第一个节点是「全局配合（本机一份）」。说明卡是「全局说明」，按钮是「保存全局说明」。第一张卡仍是「插件配合」。插件要做的事仍是缝合各个插件、管配合，并在聚合能力时省成本。不在位的插件包可以「准备安装」，确认后执行 `dsh plugin --profile web add <包名>`。`dsh-gate` 同一张卡也有「准备安装」和「确认安装」，执行的是包内 `node bin/install-dsh-gate.mjs --yes`，把 `bin/dsh-gate.mjs` 链到 `~/bin/dsh-gate` 或 `DSH_GATE_CLI`。五个判定子命令 `init`、`plan`、`gate`、`verify`、`audit` 在 `lib/gate.mjs`，不含 `approve`。外壳另有 `approve`。已有 CLI 不覆盖。
 
 
 
@@ -10,10 +10,10 @@
 
 - 全局视图第一张卡是「插件配合」。一行一个蓝图插件。在位看 `installed` / `dataReady`，就绪个数看 `summary.ready`，漂移看 `hasDrift` / `driftCount`。能力、交接、缺口、成本口径在同一行。成本不写数字，不另开卡。
 - 「刷新配合」走 `stitch-diagnose`。「看推荐片段」走 `stitch-snippet`，只展示，不写入 profile。「准备写入」先给出差异，「确认写入」才改 `cordis.patch.yml` 里该插件的推荐键。文件缺失、符号链接或不是 `- id:` 分段时不写。`arch` 响应带 `stitchDiagnose`。
-- 漂移按嵌套值比对，不再用键名子串。没装上本身不算漂移。看板的 `allowClaimFromLinkedRoots` 和 `isolation` 读 `~/.dsh/dsh-taskboard.json`，面板不改这份台账；patch 里已经有的认领键可以确认后改。补丁只核对 profile 的 `patches/` 和 `pnpm-workspace.yaml`，不生成补丁。`dsh-gate` 的进程外判定看探测路径，人审哈希不比对、不写入。`dsh-context` 的前后缀若写在 `cordis.patch.yml` 里，按空或非空标成未叠上或会叠上，不展示正文；没写进 YAML 时仍是可能叠上，并写明设置页路径。成本不报 Token 数。
+- 漂移按嵌套值比对，不再用键名子串。`installed` 不单独计入漂移。`configs` 与 `patches` 都空时，没装上也是无漂移。`dsh-gate` 的 `architecture` 把探测路径上有没有可执行文件当成 `matches`，没有则这一行有漂移。看板的 `allowClaimFromLinkedRoots` 和 `isolation` 读 `~/.dsh/dsh-taskboard.json`，面板不改这份台账；patch 里已经有的认领键可以确认后改。补丁只核对 profile 的 `patches/` 和 `pnpm-workspace.yaml`，不生成补丁。插件配合这张卡不比对、不写人审哈希。`dsh-context` 的前后缀若写在 `cordis.patch.yml` 里，按空或非空标成未叠上或会叠上，不展示正文；没写进 YAML 时仍是可能叠上，并写明设置页路径。成本不报 Token 数。
 - 蓝图补上 `dsh-squeeze`、`billion-context`、`dsh-context`、`dsh-planning-with-files`、`@liustack/modsearch`，以及每项的 `capability` / `handoff` / `cost`。`configs` 为空的项不因没装上而算漂移。
 - 全局架构默认说明改成这句主线，并加一条 `cooperation` id `cost`。定位字段现在叫「这个插件做什么」。
-- 工作区视图仍是状态栏、首次搭建或架构已锁定、目录指纹、闸门。自定义闸门的保存和新增仍不看锁定。
+- 工作区视图仍是状态栏、首次搭建或架构已锁定、目录指纹、闸门。自定义闸门的「保存验收条件」「添加自定义闸门」走 `gate-set`，代码不读 `locked`。锁定区能不能从面板改自定义闸门，用户还没定，不把它写成已经允许或已经禁止。
 
 ## 面板收拢（2026-12-09，版本号仍是 0.12.0）
 
@@ -443,9 +443,9 @@
 ## 0.7.0 (2026-12-06) — 面板挂到外面 + 验证闭环控制台
 
 ### 破坏性 / 行为变更（分层重构）
-- **插件不再实现验证闭环判定**：删除 `lib/gate.mjs`，改为 `lib/runner.mjs` 只 spawn CLI 子进程（`execFile`，异步）。
+- **插件不再实现验证闭环判定**（0.7.0 当时）：删除 `lib/gate.mjs`，改为 `lib/runner.mjs` 只 spawn CLI 子进程（`execFile`，异步）。
   用户拍板：「插件调 CLI，但只调不实现……如果 CLI 必须存在，那么 CLI 部分就承担更多的内容。」
-  判定层回归 CLI（`~/src/dsh-gate/lib-gate.mjs`），插件只是触发层。
+  判定层当时回归外部 CLI（`~/src/dsh-gate/lib-gate.mjs`）。现行五个判定子命令又在本包 `lib/gate.mjs`，由 `bin/dsh-gate.mjs` 拉起，见文首。跑闸仍不在宿主进程里执行工作区脚本。
 - 去掉 `spawnSync`：原来跑闸会**同步阻塞宿主事件循环最长 120 秒**（评审 P1），现在异步执行，GUI 不卡。
 - `runGate` 变 async；路由 `await` 它。子命令白名单增 `approve`。
 - `gateRoot` 缺省值从 `process.cwd()`（dsh-web 启动目录，不是任何用户工作区）改为 **null → 拒绝**；
@@ -474,8 +474,8 @@
 - 新增只读接口 `POST {action:'info', workspaceId}` → `{gates, pending, approved, cli}`；
   数据来自 `lib/cli-status.mjs`（只读 `agent/gate-approvals.json` 与 VERIFY.md，**不执行任何脚本**），
   算出的 hash 与 CLI 侧一致（实测 work-flow：`docs-index-sync` d034fb08178e5254、`plugin-manifest` 436452aad5f01287）。
-- **面板永远不能批准自己**：「运行闸门」只在已批准时可用；未批准时按钮是「复制 approve 命令」，
-  只把 `dsh-gate approve <name>` 放进剪贴板，由人自己在终端执行。
+- **面板永远不能批准自己**（0.7.0 当时）：「运行闸门」只在已批准时可用；未批准时按钮是「复制 approve 命令」，
+  只把 `dsh-gate approve <name>` 放进剪贴板。这个按钮后来拿掉了。现行人审是闸门行「确认批准」，见文首。
 
 ### 测试
 - 108 项全绿（原 100 项 + 人审令牌转发 2 + 路由/安全回归）。
