@@ -1,6 +1,7 @@
 /**
  * 面板契约：client.js 是宿主里的浏览器包，单测跑不了 React。
- * 这里锁住已经定下来的界面口径，避免表情、alert、红按钮又写回去。
+ * 这里锁住展示层收拢之后的界面：工作区只留方案、指纹、闸门；
+ * 全局视图不再用缝合卡占第一位。后端 action 仍挂在路由上。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,36 +12,93 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const client = readFileSync(resolve(root, 'client.js'), 'utf8')
 const index = readFileSync(resolve(root, 'index.js'), 'utf8')
+const route = readFileSync(resolve(root, 'lib/route.js'), 'utf8')
 
-test('面板：生成信封失败留在页内错误条，不用 alert', () => {
+test('面板：错误留在页内红条，不用 alert，标题不带表情', () => {
   assert.equal(client.includes('alert('), false)
-  assert.match(client, /crossError/)
-  assert.match(client, /生成跨区信封失败/)
+  assert.equal(/[🧠🔥🚀⚠️]/.test(client), false)
   assert.match(client, /className: 'govx-err'/)
 })
 
-test('面板：标题不带表情，红灯回流按钮不用错误色', () => {
-  assert.equal(/[🧠🔥🚀⚠️]/.test(client), false)
-  assert.equal(client.includes('govx-reflow-btn'), false)
-  assert.match(client, /红灯回流/)
-  assert.match(client, /一键注入架构契约并热身记忆体/)
-  assert.match(client, /跨工作区任务/)
-})
-
-test('面板：状态栏、流水线、分段编辑和推演回填都在', () => {
+test('面板：工作区只留状态栏、本区架构、目录指纹、闸门', () => {
   assert.match(client, /govx-status/)
-  assert.match(client, /govx-line/)
-  assert.equal(client.includes('──►'), false)
-  assert.match(client, /高级：自由 JSON/)
-  assert.match(client, /填入跨区任务信封/)
   assert.match(client, /派发整理任务/)
-  assert.match(client, /data-bad/)
+  assert.match(client, /目录指纹：声明 vs 实况/)
+  assert.match(client, /首次搭建/)
+  assert.match(client, /架构已锁定/)
+  assert.match(client, /闸门：通用 \+ 本区自定义/)
+  assert.match(client, /6 小时内仍可用的合格 verdict/)
+  const view = client.slice(client.indexOf('const workspaceView'))
+  const order = ['statusBar', 'archCard', 'fpCard', 'gateCard'].map((name) => view.indexOf(name))
+  assert.ok(order.every((n) => n >= 0))
+  assert.deepEqual(order, [...order].sort((a, b) => a - b))
+  assert.equal(view.includes('synergyCard'), false)
+  assert.equal(view.includes('memoryGovernorCard'), false)
+  assert.equal(view.includes('crossDispatchCard'), false)
+  for (const gone of [
+    '记忆中枢',
+    '跨工作区任务',
+    '一键注入架构契约并热身记忆体',
+    '生成跨区任务信封',
+    '填入跨区任务信封',
+    '红灯回流',
+    '流水线',
+    'govx-line',
+    'govx-ws-flags',
+  ]) {
+    assert.equal(client.includes(gone), false, gone)
+  }
 })
 
-test('arch 响应带上只读的列表标记、最近判定和流水线视图', () => {
+test('面板：派发整理任务固定在锁定卡，指纹卡不放按钮', () => {
+  const fpCardSrc = client.slice(client.indexOf('const fpCard'), client.indexOf('let archCard'))
+  assert.equal(fpCardSrc.includes('dispatchBtn'), false)
+  assert.equal(client.includes('fpDispatch'), false)
+  assert.equal(client.includes('派发整理任务在上面'), false)
+  assert.match(client, /目录和声明不一致。整理用这张卡上的「派发整理任务」/)
+  const lockedSrc = client.slice(client.indexOf('架构已锁定'))
+  assert.match(lockedSrc, /presetPicker,\s*\n\s*dispatchBtn/)
+})
+
+test('面板：全局视图不以缝合卡开头，插件实况在只读卡', () => {
+  const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
+  assert.equal(gview.includes('stitchCard'), false)
+  assert.match(gview, /globalCard/)
+  assert.ok(gview.indexOf('globalCard') < gview.indexOf('pluginCard'))
+  assert.match(client, /工作流相关插件（进程级共享，只读）/)
+  assert.match(client, /高级：自由 JSON/)
+  for (const gone of ['工作流插件缝合', '一键生态体检', '查看推荐配置补丁', '未检测到', '存在待调优项']) {
+    assert.equal(client.includes(gone), false, gone)
+  }
+})
+
+test('面板：自定义闸门的保存和新增仍不看锁定', () => {
+  assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => saveGate\(gate\)/)
+  assert.match(client, /disabled: state\.busy \|\| !state\.newGate\.name \|\| !state\.newGate\.script/)
+  assert.match(client, /保存验收条件/)
+  assert.match(client, /添加自定义闸门/)
+})
+
+test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 action 仍挂着', () => {
   assert.match(index, /boardSignalsFromFacts/)
   assert.match(index, /latestVerdictByGate/)
   assert.match(index, /pipelineLineStages/)
   assert.match(index, /latestVerdicts:/)
   assert.match(index, /pipelineView:/)
+  assert.match(index, /async memoryWarmup/)
+  assert.match(index, /async crossTaskPrepare/)
+  assert.match(index, /async stitchDiagnose/)
+  assert.match(index, /async autoReflow/)
+  for (const action of [
+    'memory-warmup',
+    'cross-task-prepare',
+    'stitch-diagnose',
+    'stitch-snippet',
+    'full-stitch-config',
+    'auto-reflow',
+    'match-task',
+    'pipeline-status',
+  ]) {
+    assert.ok(route.includes(action), action)
+  }
 })

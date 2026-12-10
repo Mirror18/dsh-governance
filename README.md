@@ -26,36 +26,32 @@
 ### 1.3 整体架构看板与生命周期锁定
 侧栏名称是「项目架构」，页标题是「项目整体架构」，设置里的插件页签是「治理环」。页头胶囊是「版本 x.y.z · 人审归宿主」。标题不带表情。错误写在页内红色条上，不用浏览器 `alert`。
 
-左侧先是「全局架构层（本机一份）」，下面是工作区列表。每个在位工作区显示「已锁定」或「可首次搭建」，以及方法名。目录声明和指纹不一致时标「不一致」，有未批准闸门时标「待审」，最近一份判定是红灯的闸门标「红灯」。目录不在了显示「目录不在了」。
+左侧先是「全局架构层（本机一份）」，下面是工作区列表。每个在位工作区只显示名称和方法。目录不在了显示「目录不在了」。锁定、声明不一致、待审、红灯只出现在选中工作区的状态栏。
 
 点「全局架构层」时，右侧卡片顺序是：
 
-1. **工作流插件缝合**（五个插件怎么接成一条工作流；里面有一条结构说明用的五阶线，不代表某个工作区的红灯）
-2. **全局架构层（本机一份，可调）**：分段编辑「定位」「插件联动」「验收说明」，自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局架构」
-3. **知识库架构识别规则（内置只读）**
-4. **全局注入（AGENTS.md / skills，只读）**
-5. **共享设施（全项目一份，只读）**
-6. **工作流相关插件（进程级共享，只读）**
-7. 有上次动作时再显示「上次动作」
-8. **判定分层**
+1. **全局架构层（本机一份，可调）**：分段编辑「定位」「插件联动」「验收说明」，自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局架构」
+2. **知识库架构识别规则（内置只读）**
+3. **全局注入（AGENTS.md / skills，只读）**
+4. **共享设施（全项目一份，只读）**
+5. **工作流相关插件（进程级共享，只读）**：启用了哪些、被调成什么样、配置由谁写。插件实况只看这一张
+6. 有上次动作时再显示「上次动作」
+7. **判定分层**
 
 点某个工作区时，右侧从上到下是：
 
-1. **状态栏**：已锁定 / 可首次搭建；声明与目录是否一致；待审个数；红灯个数
-2. **闸门：通用 + 本区自定义**
+1. **状态栏**：已锁定 / 可首次搭建；声明与目录是否一致；待审个数；红灯个数。下面一行写明红灯和交付前询问是两套口径
+2. **首次搭建**或**架构已锁定**
 3. **目录指纹：声明 vs 实况**
-4. **首次搭建**或**架构已锁定**
-5. **流水线**（一条线，红灯那一段标红）
-6. **记忆中枢**
-7. **跨工作区任务**
-8. 有上次动作时再显示「上次动作」
+4. **闸门：通用 + 本区自定义**
+5. 有上次动作时再显示「上次动作」
 
 锁定用两个信号，任一成立即锁（`lib/architecture.js` 的 `architectureState`）：
 
 - `~/.dsh/sessions/<projectKey>/` 里已经有会话目录；
 - `agent/workflow.json` 与 `VERIFY.md` 都在（骨架已搭完）。
 
-未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定的工作区不在面板里改文件。胶囊是「已锁定」。目录和声明不一致时，「派发整理任务」在目录指纹卡旁边；一致时，这个按钮在锁定卡上。它只往该区的 taskboard 派一条 backlog 整理任务。
+未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定的工作区不在面板里改文件。胶囊是「已锁定」。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。
 
 预设下拉读的是 `~/.dsh/dsh-governance/schemes/presets/*.json` 的 `label`。`docs.method` 只接受 `diataxis`、`kcs`、`story-bible`、`code-as-truth`、`sop`、`freeform`。
 
@@ -67,18 +63,18 @@
 - **交付前 ask**（`lib/verdicts.js` 的 `evaluateVerify`）：交付动作是 `git commit` / `git push`、`taskboard_move` 到 `in_review`、`taskboard_execution_report`。跑 `dsh-gate` 本身不会触发这次询问。没有 `VERIFY.md`，或 6 小时内没有仍可用的合格 verdict，就返回 `ask`。合格要同时满足：`pass === true`、`exit === 0`、闸门名、16 位 `criteriaHash`、`startedAt`、脚本还在且哈希未变、`agent/gate-approvals.json` 里有同一哈希。
 - **看板上的「红灯」**（`lib/board-view.js`）：每个闸门只看 `agent/verdicts/` 里最新一份。`pass === false` 或 `exit !== 0` 算红灯；`pass === true` 且 `exit === 0` 算通过。也认 synergy 样本里的 `verdict: PASS|FAIL`。个数等于最新一份判成红灯的闸门数。6 小时窗口不参与这个数。闸门卡上的字是「通过」「红灯」或「尚无判定」。
 
-通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）可以改这句说明，按钮是「保存验收条件」。`pass` 只给人看，判定不读它。每条闸门还有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带 `DSH_GATE_APPROVED`）和「复制 approve 命令」（复制 `dsh-gate approve <名称>`）。待审提示写明批准要在终端做，agent 不得自己批准。
+通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）可以改这句说明，按钮是「保存验收条件」。`pass` 只给人看，判定不读它。每条闸门还有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带 `DSH_GATE_APPROVED`）和「复制 approve 命令」（复制 `dsh-gate approve <名称>`）。待审提示写明批准要在终端做，agent 不得自己批准。保存和新增自定义闸门目前不检查该区是否已锁定。
 
-流水线卡上，协同健康度来自 `getPipelineStatus`。还有未写入回流台账的红灯时，按钮是「红灯回流 (N)」，把一条锚点追加到 `agent/记忆回流.md`。同卡可以「推演联动门禁」，结果可以「复制」或「填入跨区任务信封」。填入只改下面表单里的标题和说明，不生成信封，也不建任务。
+状态栏和闸门卡把上面两套口径写在页面上。红灯个数来自 `boardSignalsFromFacts`，闸门行来自 `latestVerdicts`。交付前询问仍由 `evaluateVerify` 决定，面板不拿 6 小时窗口给红灯变色。
 
-### 1.5 工作流插件缝合
-全局视图第一张卡是「工作流插件缝合」。按钮是「一键生态体检」和「查看推荐配置补丁」。每个插件还有「查看推荐配置补丁 (YAML/JSON)」。
+### 1.5 插件实况
+全局视图里，插件在不在、被调成什么样、配置写在哪，只看「工作流相关插件（进程级共享，只读）」。
 
-体检函数 `diagnosePluginAlignment` 看的是：profile 里有没有这个包，以及 `~/.dsh/profiles/web/cordis.patch.yml` 的原文里有没有配置键这串字（不核对推荐值）。返回字段是 `driftCount`、`diagnoses[].title`、`hasDrift`。面板却去读 `overallAligned`、`diagnoses[].name`、`aligned`、`missingConfigs`。所以点完体检，胶囊停在「存在待调优项」，每一行标题是空的、标记是「建议调整」。
+原先放在最上面的「工作流插件缝合」已从面板拿掉。那张卡读 `item.status.installed`、`overallAligned`、`diagnoses[].aligned`，接口实际给的是顶层 `installed`、`driftCount`、`diagnoses[].hasDrift`，胶囊会停在「未检测到」和「存在待调优项」，并且和只读插件卡重复。
 
-组件列表的「已就绪 / 未检测到」读的是 `item.status.installed`。`auditStitchStatus` 把 `installed` 放在条目顶层，没有 `status`。因此列表胶囊显示「未检测到」。摘要胶囊用的 `configured`、`patched` 也不在返回里，会显示成 `0`。包是否在位看接口里的 `summary.ready`。
+`stitch-diagnose`、`stitch-snippet`、`full-stitch-config`、`stitch-blueprint` 仍挂在 `lib/route.js`，面板不再画按钮。`auditStitchStatus()`、`diagnosePluginAlignment()`、`generateFullStitchConfig()` 仍在 `lib/services/`。推荐补丁不从面板展示，也不由面板写进 profile。
 
-「查看推荐配置补丁」展示的是 `generateFullStitchConfig()` 的原文（含 `storageScope: workspaces`、`isolation: worktree`、`pinPrompt: true`、`autoLockMinutes: 15`）。单个插件的片段来自 `WORKFLOW_STITCH_BLUEPRINT`，键名和整份片段并不相同。两处都只展示文字，不写进 profile。
+工作区视图同样拿掉了三张卡。流水线的健康分来自 `getWorkspaceVerdicts`，它读 `verdict` 字符串，而 `dsh-gate` 落下的是 `pass` / `exit`。记忆热身会写共享记忆目录。跨区信封只组包，卡片文案却像在派发。`pipeline-status`、`auto-reflow`、`match-task`、`memory-warmup`、`memory-status`、`cross-task-prepare` 仍挂在路由上。`arch` 响应里的 `pipelineView`、`memoryStatus`、`stitch` 仍计算，面板不画。
 
 ---
 
@@ -93,12 +89,12 @@
 ├── lib/
 │   ├── architecture.js  # 会话探测、锁定、首次搭建写盘
 │   ├── arch-board.js    # 「派发整理任务」的请求体（不直接改已锁定区）
-│   ├── board-view.js    # 列表/状态栏的不一致、待审、红灯，以及流水线着色
+│   ├── board-view.js    # 状态栏的不一致、待审、红灯；pipelineView 仍算，面板不画
 │   ├── fingerprint.js   # 目录指纹（声明优先，不改 docs.method）
 │   ├── global-arch.js   # 全局架构层配置读写
 │   ├── verdicts.js      # 交付动作识别与 6 小时合格 verdict
 │   ├── scheme.mjs       # 方案合并、六种文档方法、DEFAULT_GATES
-│   ├── services/        # 记忆热身、跨区信封、缝合体检、流水线健康度
+│   ├── services/        # 记忆热身、跨区信封、缝合体检仍在，面板不挂按钮
 │   └── …                # policy、route、runner、injections 等
 ├── test/                # node:test，入口是 npm test（test/*.test.js）
 ├── scripts/             # 本仓治理脚本
