@@ -204,27 +204,6 @@ try {
         return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
       }
 
-      function copyText(text) {
-        let copied = false
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text)
-            copied = true
-          }
-        } catch {}
-        if (!copied) {
-          try {
-            const ta = document.createElement('textarea')
-            ta.value = text
-            document.body.appendChild(ta)
-            ta.select()
-            copied = document.execCommand('copy')
-            ta.remove()
-          } catch {}
-        }
-        return copied
-      }
-
       function PluginsField(props) {
         const [text, setText] = React.useState(props.initial || '')
         return h('input', {
@@ -346,13 +325,20 @@ try {
             action: 'gate', gate: 'gate', args: [gate], workspaceId: state.selected,
           })
           setState((s) => ({ ...s, busy: false, last: payload }))
-        }, [state.selected])
+          await load(state.selected)
+          setState((s) => ({ ...s, last: payload }))
+        }, [state.selected, load])
 
-        const copyApprove = React.useCallback((item) => {
-          const cmd = 'dsh-gate approve ' + item.gate
-          const copied = copyText(cmd)
-          setState((s) => ({ ...s, last: { ok: true, message: copied ? ('已复制：' + cmd) : ('请手动执行：' + cmd) } }))
-        }, [])
+        const approveGate = React.useCallback(async (name) => {
+          if (!state.selected || !name) return
+          setState((s) => ({ ...s, busy: true, last: null, error: null }))
+          const result = await callApiRaw('POST', {
+            action: 'gate-approve', workspaceId: state.selected, gate: name, confirm: true,
+          })
+          setState((s) => ({ ...s, busy: false, last: result }))
+          await load(state.selected)
+          setState((s) => ({ ...s, last: result }))
+        }, [state.selected, load])
 
         // ------------------------------------------------ 全局说明：分段文字是主入口，JSON 只是高级入口
         const patchDraft = React.useCallback((fn) => {
@@ -1028,7 +1014,15 @@ try {
                 editable ? '本区自定义' : '通用'),
               h('span', { className: 'govx-pill', 'data-on': String(gate.ok === true) },
                 gate.ok === true ? '脚本/声明齐全' : '有欠账'),
+              h('span', {
+                className: 'govx-pill',
+                'data-warn': p ? 'true' : undefined,
+                'data-on': !p && approved[gate.name] ? 'true' : undefined,
+              }, p ? '待审' : (approved[gate.name] ? '已批准' : '无脚本哈希')),
               h('span', { className: 'govx-gate-hash' }, p ? p.hash : (approved[gate.name] || '—'))),
+            p
+              ? h('p', { className: 'govx-hint' }, '待审：' + gate.name + '，当前脚本哈希 ' + p.hash + '。点「确认批准」才写入本区 agent/gate-approvals.json。')
+              : null,
             h('p', { className: 'govx-hint' }, '脚本：' + (gate.script || '—') + (gate.detail && !gate.ok ? '（' + gate.detail + '）' : '')),
             h('label', { className: 'govx-hint' }, '验收通过条件' + (editable ? '（可编辑）' : '（只读）')),
             editable
@@ -1050,7 +1044,13 @@ try {
                 className: 'govx-btn', disabled: state.busy,
                 onClick: () => runGate(gate.name),
               }, state.busy ? '运行中…' : '运行闸门'),
-              h('button', { className: 'govx-btn', onClick: () => copyApprove({ gate: gate.name }) }, '复制 approve 命令')))
+              p
+                ? h('button', {
+                  className: 'govx-btn', 'data-primary': true,
+                  disabled: state.busy || isGlobal,
+                  onClick: () => approveGate(gate.name),
+                }, '确认批准')
+                : null))
         }
 
         const gateCard = h('section', { className: 'govx-card' },
@@ -1109,14 +1109,30 @@ try {
               gates.filter((g) => !effectiveGates.some((e) => e.name === g)).length > 0
                 ? h('div', { className: 'govx-cap' },
                   h('span', { className: 'govx-cap-title' }, '清单外（VERIFY.md 有、生效清单无，仍可手动跑）'),
-                  h('div', { className: 'govx-gates' }, gates.filter((g) => !effectiveGates.some((e) => e.name === g)).map((g) =>
-                    h('div', { className: 'govx-row', key: 'extra-' + g },
-                      h('code', { className: 'govx-gate-name' }, g),
-                      h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门')))))
+                  h('div', { className: 'govx-gates' }, gates.filter((g) => !effectiveGates.some((e) => e.name === g)).map((g) => {
+                    const extraPending = pending.find((x) => x.gate === g)
+                    return h('div', { className: 'govx-gate', key: 'extra-' + g },
+                      h('div', { className: 'govx-row' },
+                        h('code', { className: 'govx-gate-name' }, g),
+                        extraPending
+                          ? h('span', { className: 'govx-pill', 'data-warn': 'true' }, '待审')
+                          : (approved[g] ? h('span', { className: 'govx-pill', 'data-on': 'true' }, '已批准') : null),
+                        h('span', { className: 'govx-gate-hash' }, extraPending ? extraPending.hash : (approved[g] || '—')),
+                        h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门'),
+                        extraPending
+                          ? h('button', {
+                            className: 'govx-btn', 'data-primary': true,
+                            disabled: state.busy || isGlobal, onClick: () => approveGate(g),
+                          }, '确认批准')
+                          : null),
+                      extraPending
+                        ? h('p', { className: 'govx-hint' }, '待审：' + g + '，当前脚本哈希 ' + extraPending.hash + '。点「确认批准」才写入。')
+                        : null)
+                  })))
                 : null),
           pending.length > 0
             ? h('p', { className: 'govx-hint' },
-              '待审 ' + pending.length + ' 个：批准要由你在终端执行 dsh-gate approve <名称>，agent 不得自己批准。')
+              '待审 ' + pending.length + ' 个。每一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」才写入。打开面板不会写入。')
             : null)
 
         // ------------------------------------------- 上次动作结果
@@ -1379,7 +1395,7 @@ try {
               h('span', { className: 'govx-pill', 'data-bad': redCount > 0 ? 'true' : undefined, 'data-on': redCount > 0 ? undefined : 'true' },
                 redCount > 0 ? ('红灯 ' + redCount) : '无红灯')),
             h('p', { className: 'govx-hint' },
-              '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是还没在终端 approve 的闸门。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
+              '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是人审记录里的哈希还没对上当前脚本。点闸门行上的「确认批准」才写入。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
           : null
 
         const workspaceView = h('div', { className: 'govx-gates' },

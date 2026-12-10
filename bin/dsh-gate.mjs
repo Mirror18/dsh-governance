@@ -2,7 +2,7 @@
 /**
  * dsh-gate 外壳。五个子命令的判定在 lib/gate.mjs，本进程只负责打印和退出。
  * 插件 lib/runner.mjs 用 spawn 调的就是 init / plan / gate / verify / audit。
- * 没有 approve：人审必须由人在真终端执行，本外壳不写 agent/gate-approvals.json。
+ * 没有 approve。人审在治理环的闸门行上点「确认批准」。本外壳不写 agent/gate-approvals.json。
  */
 import { ACTIONS } from '../lib/gate.mjs'
 
@@ -17,12 +17,12 @@ function fail (text) {
 if (!action || action === '-h' || action === '--help') {
   fail(
     '用法: dsh-gate <init|plan|gate|verify|audit> [参数]\n' +
-    '本外壳没有 approve。人审要由人在真终端执行，这里不写 agent/gate-approvals.json。'
+    '人审在治理环的闸门行上点「确认批准」。本外壳不写 agent/gate-approvals.json。'
   )
 }
 
 if (action === 'approve') {
-  fail('本随插件提供的 dsh-gate 没有 approve。人审要由人在真终端执行，这里不写 agent/gate-approvals.json。')
+  fail('本外壳不执行 approve，也不写 agent/gate-approvals.json。人审在治理环的闸门行上点「确认批准」。')
 }
 
 const fn = ACTIONS[action]

@@ -19,7 +19,8 @@ test('外壳提供五个子命令，init 在子进程里写本区骨架', () => 
     const help = run(['--help'], dir)
     assert.equal(help.status, 2)
     assert.match(help.stderr, /init\|plan\|gate\|verify\|audit/)
-    assert.match(help.stderr, /没有 approve/)
+    assert.match(help.stderr, /确认批准/)
+    assert.equal(help.stderr.includes('终端'), false)
     const init = run(['init'], dir)
     assert.equal(init.status, 0, init.stderr)
     assert.equal(existsSync(join(dir, 'VERIFY.md')), true)
@@ -34,7 +35,9 @@ test('approve 不存在，也不写人审文件', () => {
   try {
     const result = run(['approve', 'docs-index-sync'], dir)
     assert.equal(result.status, 2)
-    assert.match(result.stderr, /没有 approve/)
+    assert.match(result.stderr, /不执行 approve/)
+    assert.match(result.stderr, /确认批准/)
+    assert.equal(result.stderr.includes('终端'), false)
     assert.equal(existsSync(join(dir, 'agent', 'gate-approvals.json')), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })

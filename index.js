@@ -24,6 +24,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { readGates } from './lib/verify-md.mjs'
 import { pendingApprovals, readApprovals } from './lib/cli-status.mjs'
+import { approveDeclaredGate } from './lib/gate-approve.mjs'
 import { DOC_METHODS, DEFAULT_GATES, checkDocs, checkShared, readPresets, readProjectScheme, resolveScheme, writeProjectScheme } from './lib/scheme.mjs'
 import { architectureState, scaffoldEntry, validateNewWorkspacePath } from './lib/architecture.js'
 import { pluginBoard } from './lib/plugins.js'
@@ -477,7 +478,7 @@ export function apply (ctx, config = {}) {
         : []
       const written = writeProjectScheme({ root: base, patch: { docs: { gates: { add: [...prev, add] } } } })
       if (!written.ok) return { ok: false, message: written.message }
-      return { ok: true, file: written.file, name: gate.name, note: '脚本路径如有改动，请重跑 dsh-gate approve 更新人审基线' }
+      return { ok: true, file: written.file, name: gate.name, note: '脚本路径如有改动，旧哈希对不上，闸门行会重新变成待审。在这一行点「确认批准」才更新人审记录。' }
     },
 
     /**
@@ -519,6 +520,16 @@ export function apply (ctx, config = {}) {
     },
     async stitchInstall (pluginIds, confirm) {
       return applyStitchInstall(pluginIds, confirm)
+    },
+    /**
+     * 人审写入。根只从 workspaceId 查宿主台账。
+     * 不看 architectureState：那把锁只拒绝 applyArchitecture 改骨架。
+     * 自定义闸门的保存仍不检查锁定，这里也不替它加上或拿掉。
+     */
+    async approveGate (workspaceId, gateName, confirm) {
+      const base = resolveWorkspaceRoot(workspaceId)
+      if (!base) return { ok: false, written: false, message: '未知工作区：' + String(workspaceId) }
+      return approveDeclaredGate(base, gateName, { confirm })
     },
     async injections () {
       return { ok: true, items: injectionBoard() }

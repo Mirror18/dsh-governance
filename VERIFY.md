@@ -3,7 +3,7 @@
 本区「什么算通过」的程序判据。`dsh-gate` 从本文件发现闸门；本工程作为 DSH 插件开发的标准示范区，具备完整的测试与合规性自验体系。
 
 **路径一律写相对本区根的路径**：`gate` / `verify` / `plan` 均只收相对本区根的路径。
-**首次跑或脚本改动后要人审**：`gate` 会报出脚本 hash 并红灯，人执行 `dsh-gate approve <name>` 记录、再 `DSH_GATE_APPROVED=<hash> dsh-gate gate <name>` 放行。agent 不得自己 approve。
+**首次跑或脚本改动后要人审**：治理环里这一行显示待审，写出闸门名和当前脚本的 16 位哈希。人点「确认批准」才写入 `agent/gate-approvals.json`。插件不自己批准。
 
 ## 闸门（name: 脚本路径，相对本工作区根）
 
@@ -22,7 +22,7 @@ verdict-reflow: agent/gates/verdict-reflow.mjs
 
 - 教训回流：`agent/记忆回流.md`（症状 / 原因 / 修正 三段）
 - 判决账本：`agent/verdicts/<date>-<gate>.json`
-- 人审基线：`agent/gate-approvals.json`（`dsh-gate approve` 写入 `<gate> → {hash, approvedAt}`；脚本改动后 hash 变更，旧批准失效）
+- 人审基线：`agent/gate-approvals.json`（治理环「确认批准」写入 `<gate> → {hash, approvedAt}`；脚本改动后 hash 变更，旧批准失效）
 - 决策时间线：`agent/LEDGER.md`（D‑n）、`agent/STATE.md`（现行相位）
 
 ## 硬规则

@@ -116,6 +116,16 @@ test('面板入口叫治理环，第一张卡仍是插件配合', () => {
   }
 })
 
+test('面板：闸门行用确认批准写人审，不再复制终端命令', () => {
+  assert.match(client, /确认批准/)
+  assert.match(client, /action: 'gate-approve'/)
+  assert.match(client, /confirm: true/)
+  assert.match(client, /当前脚本哈希/)
+  assert.equal(client.includes('复制 approve'), false)
+  assert.equal(client.includes('终端执行 dsh-gate approve'), false)
+  assert.equal(client.includes('dsh-gate approve'), false)
+})
+
 test('面板：自定义闸门的保存和新增仍不看锁定', () => {
   assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => saveGate\(gate\)/)
   assert.match(client, /disabled: state\.busy \|\| !state\.newGate\.name \|\| !state\.newGate\.script/)

@@ -69,7 +69,7 @@
 - **交付前 ask**（`lib/verdicts.js` 的 `evaluateVerify`）：交付动作是 `git commit` / `git push`、`taskboard_move` 到 `in_review`、`taskboard_execution_report`。跑 `dsh-gate` 本身不会触发这次询问。没有 `VERIFY.md`，或 6 小时内没有仍可用的合格 verdict，就返回 `ask`。合格要同时满足：`pass === true`、`exit === 0`、闸门名、16 位 `criteriaHash`、`startedAt`、脚本还在且哈希未变、`agent/gate-approvals.json` 里有同一哈希。
 - **看板上的「红灯」**（`lib/board-view.js`）：每个闸门只看 `agent/verdicts/` 里最新一份。`pass === false` 或 `exit !== 0` 算红灯；`pass === true` 且 `exit === 0` 算通过。也认 synergy 样本里的 `verdict: PASS|FAIL`。个数等于最新一份判成红灯的闸门数。6 小时窗口不参与这个数。闸门卡上的字是「通过」「红灯」或「尚无判定」。
 
-通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）可以改这句说明，按钮是「保存验收条件」。`pass` 只给人看，判定不读它。每条闸门还有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带 `DSH_GATE_APPROVED`）和「复制 approve 命令」（复制 `dsh-gate approve <名称>`）。待审提示写明批准要在终端做，agent 不得自己批准。保存和新增自定义闸门目前不检查该区是否已锁定。
+通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）可以改这句说明，按钮是「保存验收条件」。`pass` 只给人看，判定不读它。每条闸门有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带哈希）。待审的一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」才把 `{ "<闸门名>": { "hash", "approvedAt" } }` 写入该区 `agent/gate-approvals.json`。没有 `confirm: true` 不写。打开面板、加载插件都不写。只批准 `VERIFY.md` 里声明、且落在本区的 `.mjs` / `.js`。脚本改了，旧哈希对不上，这一行重新变成待审。保存和新增自定义闸门目前不检查该区是否已锁定。确认批准也不走那条架构锁定：`architectureState` 只拦住 `applyArchitecture` 改骨架。
 
 状态栏和闸门卡把上面两套口径写在页面上。红灯个数来自 `boardSignalsFromFacts`，闸门行来自 `latestVerdicts`。交付前询问仍由 `evaluateVerify` 决定，面板不拿 6 小时窗口给红灯变色。
 
@@ -85,11 +85,11 @@
 - `isolation`：只读同一份台账。文档没写缺省值，键不在就不判成 `worktree`。面板不写台账，因为看板自己也在写它。
 - `turnErrorCapture` 和 streamfold 的站点补丁：只核对 `profile/patches/` 里的文件是不是普通文件，以及 `pnpm-workspace.yaml` 有没有登记。蓝图没有补丁正文，面板不生成、不覆盖补丁。
 - `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`。缺的 CLI 用随插件的安装程序链到 `~/bin/dsh-gate` 或 `DSH_GATE_CLI`，不执行 `npm install -g`，也不覆盖已有文件。
-- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`，只能由终端 `dsh-gate approve` 写入。面板不对某一区的哈希做比对，也不写入。
+- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`。插件配合这张卡不对某一个工作区的哈希做比对，也不写入。写入在工作区闸门行的「确认批准」。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
 
-不在位的插件包可以「准备安装」或「准备补齐缺失」。预览列出 `dsh plugin --profile web add <包名>`，并带上把这些插件算成在位之后的成本叠注入。`stitch-install` 必须带 `confirm: true` 才执行。包名只来自蓝图，参数是数组，不是 shell 字符串。装完再探测 `profiles/web/node_modules/<包名>/package.json`。命令退出但包仍不在，不算在位。`dsh-gate` 不走 `dsh plugin add`。它的本体是本包 `bin/dsh-gate.mjs`，五个子命令 `init`、`plan`、`gate`、`verify`、`audit` 的判定在 `lib/gate.mjs`，外壳只打印并退出。没有 `approve`，不写 `agent/gate-approvals.json`。安装程序是 `node bin/install-dsh-gate.mjs`，不加 `--yes` 只预览；`--yes` 或面板「确认安装」才把这个外壳链接到 `~/bin/dsh-gate`，若设置了 `DSH_GATE_CLI` 则链到那个绝对路径。已有文件不覆盖。不依赖 `~/src/dsh-gate`。`scripts/dsh-gate.mjs` 是旧的单闸门入口，不是这五个子命令。
+不在位的插件包可以「准备安装」或「准备补齐缺失」。预览列出 `dsh plugin --profile web add <包名>`，并带上把这些插件算成在位之后的成本叠注入。`stitch-install` 必须带 `confirm: true` 才执行。包名只来自蓝图，参数是数组，不是 shell 字符串。装完再探测 `profiles/web/node_modules/<包名>/package.json`。命令退出但包仍不在，不算在位。`dsh-gate` 不走 `dsh plugin add`。它的本体是本包 `bin/dsh-gate.mjs`，五个子命令 `init`、`plan`、`gate`、`verify`、`audit` 的判定在 `lib/gate.mjs`，外壳只打印并退出。外壳没有 `approve` 子命令，也不写 `agent/gate-approvals.json`。人审在治理环闸门行上点「确认批准」。安装程序是 `node bin/install-dsh-gate.mjs`，不加 `--yes` 只预览；`--yes` 或面板「确认安装」才把这个外壳链接到 `~/bin/dsh-gate`，若设置了 `DSH_GATE_CLI` 则链到那个绝对路径。已有文件不覆盖。不依赖 `~/src/dsh-gate`。`scripts/dsh-gate.mjs` 是旧的单闸门入口，不是这五个子命令。
 
 同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩，以及 modsearch 的 `fetchProvider`。`dsh-context` 的前后缀如果写在 `cordis.patch.yml` 的 `dsh-context` 或 `context` 段（`systemPromptPrefix` / `systemPromptSuffix`，或带 `prompt` 的同名键，也可以在 `config` 下），空值是「未叠上」，有正文是「会叠上」。面板不展示这段正文，也不报 Token 数。设置页「设置 → 插件 → dsh-context → Configuration」里的前后缀如果没写进这份 YAML，本仓库没有它的落盘路径，仍是「可能叠上」。用量仍是启发式估算，不是账单。
 

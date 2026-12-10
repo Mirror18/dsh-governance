@@ -148,7 +148,7 @@ test('diagnose 按嵌套值判断漂移，注释和未装上都不造成假漂�
   assert.equal(arch.writable, false)
   assert.match(arch.writeBlock, /不改 AGENTS.md/)
   assert.equal(token.matches, null)
-  assert.match(token.writeBlock, /代人批准/)
+  assert.match(token.writeBlock, /这张卡不写人审记录/)
 })
 
 test('看板台账、补丁和前后缀按真实位置核对，面板不写台账和补丁', () => {
