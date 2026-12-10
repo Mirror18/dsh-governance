@@ -153,11 +153,15 @@ test('面板：闸门行用确认批准写人审，不再复制终端命令', ()
   assert.equal(client.includes('dsh-gate approve'), false)
 })
 
-test('面板：自定义闸门的保存和新增仍不看锁定', () => {
-  assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => saveGate\(gate\)/)
-  assert.match(client, /disabled: state\.busy \|\| !state\.newGate\.name \|\| !state\.newGate\.script/)
+test('面板：锁定时自定义闸门不给改，确认批准不看这把锁', () => {
+  assert.match(client, /const gatesLocked = Boolean\(chosen && chosen\.arch && chosen\.arch\.locked === true\)/)
+  assert.match(client, /gateRow\(g, !gatesLocked\)/)
+  assert.match(client, /架构已锁定。保存验收条件和添加自定义闸门在这里拒绝，不写盘。确认批准仍可点。/)
+  assert.match(client, /row\.arch\.locked === true/)
   assert.match(client, /保存验收条件/)
   assert.match(client, /添加自定义闸门/)
+  assert.match(client, /disabled: state\.busy \|\| isGlobal,\s*\n\s*onClick: \(\) => approveGate\(gate\.name\)/)
+  assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => approveGate\(g\)/)
 })
 
 test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 action 仍挂着', () => {

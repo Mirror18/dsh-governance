@@ -57,7 +57,7 @@
 - `~/.dsh/sessions/<projectKey>/` 里已经有会话目录；
 - `agent/workflow.json` 与 `VERIFY.md` 都在（骨架已搭完）。
 
-未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定时胶囊是「已锁定」，卡片文案是「锁定区不在这里改文件」。`architectureState` 拦住的是 `applyArchitecture` 再改骨架。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。本区自定义闸门能不能在锁定区从面板改，用户还没定，见 §1.4。
+未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定时胶囊是「已锁定」，卡片文案是「锁定区不在这里改文件」。`architectureState` 拦住的是 `applyArchitecture` 再改骨架。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。锁定的工作区不能从面板改自定义闸门，见 §1.4。
 
 预设下拉读的是 `~/.dsh/dsh-governance/schemes/presets/*.json` 的 `label`。`docs.method` 只接受 `diataxis`、`kcs`、`story-bible`、`code-as-truth`、`sop`、`freeform`。
 
@@ -71,7 +71,7 @@
 
 通用闸门的「验收通过条件」只读。本区自定义闸门（`docs.gates.add`）的说明可以改，按钮是「保存验收条件」。`pass` 只给人看，判定不读它，改这句不会让合格 verdict 变松。每条闸门有「运行闸门」（spawn `dsh-gate gate <名称>`，请求体不带哈希）。待审的一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」，或由人执行随包 `dsh-gate approve <闸门名>`，才把 `{ "<闸门名>": { "hash", "approvedAt" } }` 写入该区 `agent/gate-approvals.json`。两条路是同一份记录。面板这条没有 `confirm: true` 不写。打开面板、加载插件都不写。只批准 `VERIFY.md` 里声明、且落在本区的 `.mjs` / `.js`。合法闸门上这条 CLI 写入当前脚本哈希并成功退出；未声明、路径或区外脚本不写。插件的 `ACTIONS` 和路由的 `GATE_ACTIONS` 都不含 `approve`。面板上没有「复制 approve 命令」。脚本改了，旧哈希对不上，这一行重新变成待审。合格 verdict 仍要 `pass === true`、`exit === 0`、闸门名、16 位 `criteriaHash`、可解析的 `startedAt`、脚本还在且哈希未变、人审记录里的哈希与当前脚本一致。这套条件没有放宽。
 
-「保存验收条件」和「添加自定义闸门」走 `gate-set`，代码不读 `locked`。锁定工作区能不能从面板改自定义闸门，用户还没定。这里只写代码现在不检查这把锁，不把它写成已经允许或已经禁止。人审写入也不读这把锁：`architectureState` 只拦住 `applyArchitecture` 改骨架。
+「保存验收条件」和「添加自定义闸门」走 `gate-set`。写入前检查 `lib/architecture.js` 的 `architectureState`：`locked = sessions > 0 || skeleton.ready`，skeleton ready 是 `agent/workflow.json` 和 `VERIFY.md` 都在。锁定就拒绝，不写盘。人审「确认批准」和 `dsh-gate approve` 不检查这把锁。`architectureState` 仍然拦住 `applyArchitecture` 再改骨架。
 
 状态栏和闸门卡把上面两套口径写在页面上。红灯个数来自 `boardSignalsFromFacts`，闸门行来自 `latestVerdicts`。交付前询问仍由 `evaluateVerify` 决定，面板不拿 6 小时窗口给红灯变色。
 
@@ -87,7 +87,7 @@
 - `isolation`：只读同一份台账。文档没写缺省值，键不在就不判成 `worktree`。面板不写台账，因为看板自己也在写它。
 - `turnErrorCapture` 和 streamfold 的站点补丁：只核对 `profile/patches/` 里的文件是不是普通文件，以及 `pnpm-workspace.yaml` 有没有登记。蓝图没有补丁正文，面板不生成、不覆盖补丁。
 - `architecture`：看探测路径上有没有 `dsh-gate`。这不是 `AGENTS.md` 里的键。面板不改 `AGENTS.md`。缺的 CLI 用随插件的安装程序链到 `~/bin/dsh-gate` 或 `DSH_GATE_CLI`，不执行 `npm install -g`，也不覆盖已有文件。
-- `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`。插件配合这张卡不对某一个工作区的哈希做比对，也不写入。写入在工作区闸门行的「确认批准」，或由人执行随包 `dsh-gate approve <闸门名>`。两条路是同一份记录。
+- `approvalToken`：推荐值是 `{ "<gate>": { "hash": "<16位哈希>", "approvedAt": "<ISO时间>" } }`，和各工作区 `agent/gate-approvals.json` 的记录形状一致，不是环境变量 `DSH_GATE_APPROVED`。「看推荐片段」把这个对象打成 JSON。插件配合这一行的 `matches` 是空，不展示推荐值，也不对某一个工作区的哈希做比对，也不写入。写入在工作区闸门行的「确认批准」，或由人执行随包 `dsh-gate approve <闸门名>`。两条路是同一份记录。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
 

@@ -11,13 +11,13 @@
 //  - 「全局说明」把各工作区里重复且不可更改的说明上提成一份可调文字；
 //    定位、插件联动、验收说明在面板里分段改，JSON 只是高级入口；
 //  - 「交付动作人审提醒」与宿主 DSH 原生 approval/policy 重复 → 已删除（不再有 toggle）；
-//  - 闸门「验收通过条件」可在页面修改（写进本区 docs.gates.add 的 pass 描述）；
+//  - 闸门「验收通过条件」：未锁定时本区自定义可改；锁定后保存和新增都拒绝，不写盘。确认批准不看这把锁；
 //  - 文档方法可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
 //    用通用型目录关键字宽松识别，声明永远优先，不改写 docs.method）；
 //  - 每个项目只定「文档按哪套知识库方法搭」：选预设只影响第一次搭建，跑过会话即锁定，
 //    之后靠派发整理任务到该工作区，由它自己的 agent 去改；
 //  - D-39（m02544）：共有且各区改不了的内容只在「全局配合」节点显示，工作区视图不显示；
-//    识别规则内置只读、人类可读；闸门分「通用（根目录总表，只读）+ 本区自定义（可编辑）」；
+//    识别规则内置只读、人类可读；闸门分「通用（根目录总表，只读）+ 本区自定义（未锁定可编辑）」；
 //    全局 AGENTS.md / skills 只读展示，它们的调整会实际影响项目。
 try {
   window.__ModuleLoader__.load({
@@ -434,6 +434,15 @@ try {
         }, [])
 
         const saveGate = React.useCallback(async (gate) => {
+          const list = state.info && Array.isArray(state.info.workspaces) ? state.info.workspaces : []
+          const row = list.find((w) => w.title === state.selected || w.id === state.selected)
+          if (row && row.arch && row.arch.locked === true) {
+            setState((s) => ({
+              ...s,
+              last: { ok: false, written: false, locked: true, message: '架构已锁定，不能从面板改自定义闸门。这次没有写盘。' },
+            }))
+            return
+          }
           const draft = state.gateDraft[gate.name] || {}
           const pass = draft.pass !== undefined ? draft.pass : (gate.pass || '')
           const body = {
@@ -444,7 +453,7 @@ try {
           const result = await callApiRaw('POST', body)
           setState((s) => ({ ...s, busy: false, last: result }))
           if (result.ok) await load(state.selected)
-        }, [state.gateDraft, state.selected, load])
+        }, [state.gateDraft, state.info, state.selected, load])
 
         const editNewGate = React.useCallback((field, value) => {
           setState((s) => ({ ...s, newGate: { ...s.newGate, [field]: value } }))
@@ -550,6 +559,15 @@ try {
         const addCustomGate = React.useCallback(async () => {
           const g = state.newGate
           if (!g.name || !g.script) return
+          const list = state.info && Array.isArray(state.info.workspaces) ? state.info.workspaces : []
+          const row = list.find((w) => w.title === state.selected || w.id === state.selected)
+          if (row && row.arch && row.arch.locked === true) {
+            setState((s) => ({
+              ...s,
+              last: { ok: false, written: false, locked: true, message: '架构已锁定，不能从面板改自定义闸门。这次没有写盘。' },
+            }))
+            return
+          }
           setState((s) => ({ ...s, busy: true, error: null, last: null }))
           const result = await callApiRaw('POST', {
             action: 'gate-set', workspaceId: state.selected,
@@ -560,7 +578,7 @@ try {
             newGate: result.ok ? { name: '', script: '', pass: '' } : s.newGate,
           }))
           if (result.ok) await load(state.selected)
-        }, [state.newGate, state.selected, load])
+        }, [state.info, state.newGate, state.selected, load])
 
         if (state.phase === 'loading') {
           return h('div', { className: 'govx-page' },
@@ -1023,7 +1041,9 @@ try {
         // D-39（m02544）：「闸门的编写，可以参考 agents.md 的写法，项目一份，根目录有一份总的分层的，
         // 并且跟项目的是一致的。也就是分通用性和各自项目自定义的。」
         // 通用闸门＝根目录总表（DEFAULT_GATES），与项目里的一致，这里只读；
-        // 本区自定义＝docs.gates.add（source==='project'），验收通过条件可编辑、可新增。
+        // 本区自定义＝docs.gates.add（source==='project'）。未锁定可编辑、可新增。
+        // 锁定（有会话，或骨架已齐）时这两处都不写；确认批准不看这把锁。
+        const gatesLocked = Boolean(chosen && chosen.arch && chosen.arch.locked === true)
         const gateRow = (gate, editable) => {
           const p = pending.find((x) => x.gate === gate.name)
           const gateDraft = state.gateDraft[gate.name] || {}
@@ -1088,7 +1108,9 @@ try {
             h('div', null,
               h('div', { className: 'govx-label' }, '闸门：通用 + 本区自定义'),
               h('p', { className: 'govx-hint' }, '人怎么管这一区的闸门：待审行上点「确认批准」，写入本区 agent/gate-approvals.json。打开面板不会写入。'),
-              h('p', { className: 'govx-hint' }, '通用闸门只读。本区自定义的验收条件可改。'),
+              h('p', { className: 'govx-hint' }, gatesLocked
+                ? '架构已锁定。保存验收条件和添加自定义闸门在这里拒绝，不写盘。确认批准仍可点。'
+                : '通用闸门只读。本区自定义的验收条件可改。'),
               h('p', { className: 'govx-hint' }, '这一列的「通过 / 红灯 / 尚无判定」看该闸门最新一份 verdict（pass 与 exit），不按 6 小时变色。交付前询问另看 6 小时内仍可用的合格 verdict。'),
               h('details', { className: 'govx-details' },
                 h('summary', null, '分层是怎么来的'),
@@ -1107,13 +1129,17 @@ try {
                     ? '总表：' + commonGates.map((g) => g.name).join('、') + '（本区 VERIFY.md 尚未逐条声明）'
                     : '本区还没有声明通用闸门。')
                 : inheritedGates.map((g) => gateRow(g, false)),
-              // ② 本区自定义闸门：可编辑验收通过条件。
-              h('div', { className: 'govx-label' }, '本区自定义闸门（docs.gates.add · 可编辑）'),
+              // ② 本区自定义闸门：未锁定可编辑验收通过条件；锁定后只读。
+              h('div', { className: 'govx-label' }, gatesLocked
+                ? '本区自定义闸门（docs.gates.add · 已锁定，面板不改）'
+                : '本区自定义闸门（docs.gates.add · 可编辑）'),
               customGates.length === 0
                 ? h('p', { className: 'govx-hint' }, '暂无自定义闸门。')
-                : customGates.map((g) => gateRow(g, true)),
-              // 新增自定义闸门的小表单
-              h('div', { className: 'govx-cap' },
+                : customGates.map((g) => gateRow(g, !gatesLocked)),
+              // 新增自定义闸门的小表单。锁定时不放这张表，避免从面板写入。
+              gatesLocked
+                ? h('p', { className: 'govx-hint' }, '添加自定义闸门在锁定区拒绝，不写盘。')
+                : h('div', { className: 'govx-cap' },
                 h('div', { className: 'govx-cap-head' }, h('span', { className: 'govx-cap-title' }, '新增一条本区自定义闸门')),
                 h('div', { className: 'govx-row' },
                   h('input', {

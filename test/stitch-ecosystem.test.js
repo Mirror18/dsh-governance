@@ -247,6 +247,29 @@ test('generateAlignmentPatchSnippet: 为指定插件生成推荐配置代码片�
   assert.equal(invalid.ok, false)
 })
 
+test('dsh-gate 的 approvalToken 推荐值是人审记录形状，看推荐片段会打出来', () => {
+  const gate = WORKFLOW_STITCH_BLUEPRINT.find((p) => p.id === 'dsh-gate')
+  const token = gate.configs.find((cfg) => cfg.key === 'approvalToken')
+  assert.equal(token.file, 'agent/gate-approvals.json')
+  assert.deepEqual(token.recommended, {
+    '<gate>': { hash: '<16位哈希>', approvedAt: '<ISO时间>' },
+  })
+  assert.equal(JSON.stringify(token.recommended).includes('DSH_GATE_APPROVED'), false)
+  const snippet = generateAlignmentPatchSnippet('dsh-gate')
+  assert.equal(snippet.ok, true)
+  assert.match(snippet.snippet, /approvalToken: \{"<gate>":\{"hash":"<16位哈希>","approvedAt":"<ISO时间>"\}\}/)
+  assert.equal(snippet.snippet.includes('DSH_GATE_APPROVED'), false)
+  const diag = diagnosePluginAlignment('dsh-gate', {
+    sourceText: '',
+    ledger: { ok: false, missing: true, reason: '没有台账' },
+    sitePatches: {},
+  })
+  const row = diag.diagnoses[0].configs.find((cfg) => cfg.key === 'approvalToken')
+  assert.equal(row.matches, null)
+  assert.deepEqual(row.recommended, token.recommended)
+  assert.match(row.note, /gate-approvals\.json/)
+})
+
 test('buildDocScaffoldContent: 针对 diataxis / kcs / sop / code-as-truth 生成完备文档桩', () => {
   const diataxis = buildDocScaffoldContent('README.md', 'diataxis', 'Diátaxis')
   assert.ok(diataxis.includes('Diátaxis 四象限架构'))

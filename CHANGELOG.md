@@ -1,6 +1,14 @@
+## 人审推荐值与锁定区自定义闸门（2026-12-10，版本号仍是 0.12.0）
+
+`dsh-gate` 蓝图里 `approvalToken` 的推荐值改成和现行人审记录一样：`{ "<gate>": { "hash": "<16位哈希>", "approvedAt": "<ISO时间>" } }`，落在各工作区的 `agent/gate-approvals.json`。不再推荐环境变量 `DSH_GATE_APPROVED`。「看推荐片段」按这个对象打出 JSON。插件配合这一行的 `matches` 仍是空，不拿它跟某一个工作区的哈希比，也不从这张卡写入。
+
+锁定的工作区不能从面板改自定义闸门。「保存验收条件」和「添加自定义闸门」都走 `gate-set` → `setGatePass`。写入前用 `lib/architecture.js` 的 `architectureState`：`locked = sessions > 0 || skeleton.ready`，skeleton ready 是 `agent/workflow.json` 和 `VERIFY.md` 都在。锁定就拒绝，不写盘。人审「确认批准」和 `dsh-gate approve` 不检查这把锁。
+
+`package.json` 的 `dsh.bundle.patch`、`cordis.patch.yml` 和 `files` 未动。`dsh-governance-draft/` 与 `dsh-skill-draft/` 仍留在仓库里。
+
 ## 治理环界面（2026-12-10，版本号仍是 0.12.0）
 
-按业务把治理环排清楚。页头三格一直在：这些插件怎么配合、人怎么管理这套配合、哪里在省成本。插件配合卡里，成本叠注入单独成段，每一行分成能力、交接、成本，行末是准备写入 / 确认写入、准备安装 / 确认安装。工作区状态栏分成架构、文档方法、人审、闸门四格。待审闸门的「确认批准」跟在该行的哈希说明旁边。760px 及更窄时，页头三格和能力三格改成一列，状态四格改成两列。入口仍叫「治理环」。自定义闸门的「保存验收条件」「添加自定义闸门」代码不读锁定；锁定区能不能从面板改，用户还没定，不把它写成已经允许或已经禁止。`package.json` 的 `dsh.bundle.patch`、`cordis.patch.yml` 和 `files` 未动。
+按业务把治理环排清楚。页头三格一直在：这些插件怎么配合、人怎么管理这套配合、哪里在省成本。插件配合卡里，成本叠注入单独成段，每一行分成能力、交接、成本，行末是准备写入 / 确认写入、准备安装 / 确认安装。工作区状态栏分成架构、文档方法、人审、闸门四格。待审闸门的「确认批准」跟在该行的哈希说明旁边。760px 及更窄时，页头三格和能力三格改成一列，状态四格改成两列。入口仍叫「治理环」。自定义闸门的「保存验收条件」「添加自定义闸门」在锁定时拒绝，不写盘，见文首。`package.json` 的 `dsh.bundle.patch`、`cordis.patch.yml` 和 `files` 未动。
 
 ## 插件配合（2026-12-10，版本号仍是 0.12.0）
 
@@ -17,7 +25,7 @@
 - 漂移按嵌套值比对，不再用键名子串。`installed` 不单独计入漂移。`configs` 与 `patches` 都空时，没装上也是无漂移。`dsh-gate` 的 `architecture` 把探测路径上有没有可执行文件当成 `matches`，没有则这一行有漂移。看板的 `allowClaimFromLinkedRoots` 和 `isolation` 读 `~/.dsh/dsh-taskboard.json`，面板不改这份台账；patch 里已经有的认领键可以确认后改。补丁只核对 profile 的 `patches/` 和 `pnpm-workspace.yaml`，不生成补丁。插件配合这张卡不比对、不写人审哈希。`dsh-context` 的前后缀若写在 `cordis.patch.yml` 里，按空或非空标成未叠上或会叠上，不展示正文；没写进 YAML 时仍是可能叠上，并写明设置页路径。成本不报 Token 数。
 - 蓝图补上 `dsh-squeeze`、`billion-context`、`dsh-context`、`dsh-planning-with-files`、`@liustack/modsearch`，以及每项的 `capability` / `handoff` / `cost`。`configs` 为空的项不因没装上而算漂移。
 - 全局架构默认说明改成这句主线，并加一条 `cooperation` id `cost`。定位字段现在叫「这个插件做什么」。
-- 工作区视图仍是状态栏、首次搭建或架构已锁定、目录指纹、闸门。自定义闸门的「保存验收条件」「添加自定义闸门」走 `gate-set`，代码不读 `locked`。锁定区能不能从面板改自定义闸门，用户还没定，不把它写成已经允许或已经禁止。
+- 工作区视图仍是状态栏、首次搭建或架构已锁定、目录指纹、闸门。自定义闸门的「保存验收条件」「添加自定义闸门」走 `gate-set`。锁定时拒绝，不写盘。人审「确认批准」不检查这把锁。
 
 ## 面板收拢（2026-12-09，版本号仍是 0.12.0）
 
@@ -29,7 +37,7 @@
 - 工作区视图顺序：状态栏、首次搭建或架构已锁定、目录指纹、闸门。流水线、记忆中枢、跨工作区任务三张卡已从面板拿掉，对应 action 仍在。
 - 锁定：有会话，或 `agent/workflow.json` 与 `VERIFY.md` 都在。未锁定按钮「搭建架构」。已锁定不在面板改文件。「派发整理任务」固定在锁定卡上。
 - 状态栏和闸门卡写明两套口径：红灯按每个闸门最新一份的 `pass` / `exit`；交付 ask 仍是 6 小时内仍可用的合格 verdict，并且不把 `dsh-gate` 当交付动作。
-- 本区自定义闸门的「保存验收条件」「添加自定义闸门」仍写 `docs.gates.add`，并且不检查锁定。这一处留给使用者定，本次没改。
+- 本区自定义闸门的「保存验收条件」「添加自定义闸门」仍写 `docs.gates.add`。锁定时拒绝，不写盘。人审「确认批准」不检查这把锁。
 - `docs-index-sync` 脚本只索引解释、参考、操作指南。通用闸门上那句把教程也写进去的通过条件不参与判定。
 - 创建尚不存在的子目录时，先解析最近一个已存在的祖先，越出工作区就不建目录。这一步已经随 PR #5 落在 main。
 
@@ -465,8 +473,8 @@
   `pass: 1` 这类伪造 verdict 在 ask 侧与 audit 侧口径一致。
 
 ### 新增（人审闸）
-- 闸门脚本首次执行需人审 hash：CLI `dsh-gate approve <name>` 写入 `agent/gate-approvals.json`，
-  执行时须带 `DSH_GATE_APPROVED=<hash>`，CLI 用 realpath 后重算 hash 比对，脚本改过即红灯。
+- 闸门脚本首次执行需人审 hash：CLI `dsh-gate approve <name>` 写入 `agent/gate-approvals.json`。
+  当时执行闸门要带环境变量 `DSH_GATE_APPROVED=<hash>`。现行推荐值和人审记录都是 `{ "<gate>": { hash, approvedAt } }`，不再用这个环境变量，见文首。脚本改过即红灯。
 - 插件路由**不暴露 approve**（否则通道能自己批准自己）；`approvedHash` 只接受 16 位 hex 并原样转给 CLI。
 
 ### 面板（挂到「外面」，2026-12-06 用户要求）
