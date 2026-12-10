@@ -36,31 +36,43 @@ try {
       const CSS = `
 .govx-root { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 0; overflow: hidden; color: var(--dsw-alias-label-primary, #e6e8ee); font-size: 13px; line-height: 1.5; }
 .govx-page {
-  display: flex; flex-direction: column; gap: 14px;
+  display: flex; flex-direction: column; gap: 16px;
   box-sizing: border-box; height: 100%; min-height: 0;
   /* 宿主把主面板塞进 overflow:hidden 的 centerCol，页面根必须自己滚动，否则内容被裁。 */
   overflow-y: auto; overscroll-behavior-y: contain;
-  padding: 20px 24px 40px;
+  padding: 18px 22px 44px;
   color: var(--dsw-alias-label-primary, #e6e8ee); font-size: 13px; line-height: 1.5;
 }
-.govx-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.govx-h2 { margin: 0; font-size: 18px; font-weight: 600; }
-.govx-gates { display: flex; flex-direction: column; gap: 10px; }
-.govx-gate { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
-.govx-gate-head { display: flex; align-items: center; gap: 8px; }
+.govx-header { display: flex; flex-direction: column; gap: 12px; }
+.govx-header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.govx-h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0; }
+.govx-lead { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.govx-lead-item {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 12px 14px; border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, #34384a);
+  background: var(--dsw-alias-bg-layer-3, #22242f);
+}
+.govx-lead-item .govx-hint { color: var(--dsw-alias-label-secondary, #b9c0cd); }
+.govx-kicker { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
+.govx-lead-item .govx-kicker { color: var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-sec { display: flex; flex-direction: column; gap: 4px; }
+.govx-gates { display: flex; flex-direction: column; gap: 12px; }
+.govx-gate { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); border: 1px solid var(--dsw-alias-border-l2, #34384a); }
+.govx-gate-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .govx-gate-name { font-family: ui-monospace, monospace; font-size: 12px; }
 .govx-gate-hash { margin-left: auto; font-family: ui-monospace, monospace; font-size: 11px; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
 .govx-pre { margin: 0; padding: 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 260px; }
 .govx-title { margin: 0; font-size: 14px; font-weight: 600; }
 .govx-sub { margin: 0; color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; }
-.govx-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); }
-.govx-card[data-accent=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); }
+.govx-card[data-accent=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #4a7dff); }
 .govx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.govx-label { font-weight: 600; }
+.govx-label { font-weight: 600; font-size: 14px; }
 .govx-hint { color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; margin: 0; }
 .govx-btn { appearance: none; flex: none; cursor: pointer; font: inherit; font-size: 12px; padding: 5px 11px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-btn:hover:not(:disabled) { border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
-.govx-btn[data-primary=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-btn[data-primary=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); font-weight: 600; }
 .govx-btn:disabled { opacity: .55; cursor: default; }
 .govx-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--dsw-alias-border-l2, #34384a); }
 .govx-pill[data-on=true] { color: var(--dsw-alias-state-success-primary, #3fa86a); border-color: currentColor; }
@@ -74,19 +86,21 @@ try {
 .govx-textarea { width: 100%; box-sizing: border-box; min-height: 190px; resize: vertical; font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.45; padding: 9px 10px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-textarea:focus { outline: none; border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
 .govx-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
-@media (max-width: 760px) { .govx-split { grid-template-columns: 1fr; } }
 .govx-wslist { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); max-height: 620px; overflow-y: auto; }
 .govx-ws { appearance: none; cursor: pointer; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; }
 .govx-ws:hover { background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
-.govx-ws[data-active=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-ws[data-active=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); background: var(--dsw-alias-bg-layer-2, #2b2e3b); box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #4a7dff); }
 .govx-ws-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .govx-ws-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
 .govx-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .govx-dot[data-ok=true] { background: var(--dsw-alias-state-success-primary, #3fa86a); }
 .govx-dot[data-ok=false] { background: var(--dsw-alias-state-warning-primary, #c9822f); }
-.govx-cap { display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-cap { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-cost { border-left: 3px solid var(--dsw-alias-border-l2, #34384a); }
+.govx-cost[data-stacked=yes], .govx-cost[data-stacked=possible] { border-left-color: var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-cost[data-stacked=no] { border-left-color: var(--dsw-alias-state-success-primary, #3fa86a); }
 .govx-cap-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.govx-cap-title { font-weight: 600; font-size: 12px; }
+.govx-cap-title { font-weight: 600; font-size: 13px; }
 .govx-src { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2, #34384a); color: var(--dsw-alias-label-tertiary, #9aa3b2); }
 .govx-src[data-layer=project] { color: var(--dsw-alias-state-business-primary, #4a7dff); border-color: currentColor; }
 .govx-src[data-layer=global] { color: var(--dsw-alias-label-secondary, #b9c0cd); }
@@ -100,6 +114,18 @@ try {
 .govx-kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 3px 8px; font-size: 12px; }
 .govx-kv dt { color: var(--dsw-alias-label-tertiary, #9aa3b2); }
 .govx-kv dd { margin: 0; color: var(--dsw-alias-label-secondary, #b9c0cd); word-break: break-word; }
+.govx-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.govx-lane { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); }
+.govx-lane dt { font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
+.govx-lane dd { margin: 2px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary, #b9c0cd); word-break: break-word; }
+.govx-lane[data-cost=true] { box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2, #34384a); }
+.govx-review { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); border: 1px solid var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-review .govx-hint { flex: 1; min-width: 180px; color: var(--dsw-alias-label-secondary, #b9c0cd); }
+.govx-marks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.govx-mark { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-mark .govx-pill { white-space: normal; }
+.govx-side-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--dsw-alias-label-tertiary, #9aa3b2); }
 .govx-fp { display: flex; flex-wrap: wrap; gap: 6px; }
 .govx-fp-item { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); border: 1px solid var(--dsw-alias-border-l2, #34384a); }
 .govx-topo { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
@@ -117,6 +143,11 @@ try {
 .govx-textarea-s { min-height: 52px; }
 .govx-details > summary { cursor: pointer; color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; }
 .govx-details[open] > summary { margin-bottom: 6px; }
+@media (max-width: 760px) {
+  .govx-split { grid-template-columns: 1fr; }
+  .govx-lead, .govx-lanes { grid-template-columns: 1fr; }
+  .govx-marks { grid-template-columns: 1fr 1fr; }
+}
 `
 
       function ensureStyle() {
@@ -583,9 +614,9 @@ try {
           h('span', null, '本机一份 · 可调')))
 
         const wsColumn = h('aside', { className: 'govx-wslist' },
-          h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '配合与工作区'),
+          h('div', { className: 'govx-label govx-side-label', style: { padding: '2px 9px 6px' } }, '配合与工作区'),
           globalNode,
-          h('div', { className: 'govx-label', style: { padding: '8px 9px 6px' } },
+          h('div', { className: 'govx-label govx-side-label', style: { padding: '8px 9px 6px' } },
             '工作区（' + workspaces.length + '）'),
           workspaces.map((w) => {
             const method = w.present === false
@@ -1021,7 +1052,13 @@ try {
               }, p ? '待审' : (approved[gate.name] ? '已批准' : '无脚本哈希')),
               h('span', { className: 'govx-gate-hash' }, p ? p.hash : (approved[gate.name] || '—'))),
             p
-              ? h('p', { className: 'govx-hint' }, '待审：' + gate.name + '，当前脚本哈希 ' + p.hash + '。点「确认批准」才写入本区 agent/gate-approvals.json。')
+              ? h('div', { className: 'govx-review' },
+                h('p', { className: 'govx-hint' }, '待审：' + gate.name + '，当前脚本哈希 ' + p.hash + '。点「确认批准」才写入本区 agent/gate-approvals.json。'),
+                h('button', {
+                  className: 'govx-btn', 'data-primary': true,
+                  disabled: state.busy || isGlobal,
+                  onClick: () => approveGate(gate.name),
+                }, '确认批准'))
               : null,
             h('p', { className: 'govx-hint' }, '脚本：' + (gate.script || '—') + (gate.detail && !gate.ok ? '（' + gate.detail + '）' : '')),
             h('label', { className: 'govx-hint' }, '验收通过条件' + (editable ? '（可编辑）' : '（只读）')),
@@ -1043,20 +1080,14 @@ try {
               h('button', {
                 className: 'govx-btn', disabled: state.busy,
                 onClick: () => runGate(gate.name),
-              }, state.busy ? '运行中…' : '运行闸门'),
-              p
-                ? h('button', {
-                  className: 'govx-btn', 'data-primary': true,
-                  disabled: state.busy || isGlobal,
-                  onClick: () => approveGate(gate.name),
-                }, '确认批准')
-                : null))
+              }, state.busy ? '运行中…' : '运行闸门')))
         }
 
         const gateCard = h('section', { className: 'govx-card' },
           h('div', { className: 'govx-row' },
             h('div', null,
               h('div', { className: 'govx-label' }, '闸门：通用 + 本区自定义'),
+              h('p', { className: 'govx-hint' }, '人怎么管这一区的闸门：待审行上点「确认批准」，写入本区 agent/gate-approvals.json。打开面板不会写入。'),
               h('p', { className: 'govx-hint' }, '通用闸门只读。本区自定义的验收条件可改。'),
               h('p', { className: 'govx-hint' }, '这一列的「通过 / 红灯 / 尚无判定」看该闸门最新一份 verdict（pass 与 exit），不按 6 小时变色。交付前询问另看 6 小时内仍可用的合格 verdict。'),
               h('details', { className: 'govx-details' },
@@ -1118,15 +1149,14 @@ try {
                           ? h('span', { className: 'govx-pill', 'data-warn': 'true' }, '待审')
                           : (approved[g] ? h('span', { className: 'govx-pill', 'data-on': 'true' }, '已批准') : null),
                         h('span', { className: 'govx-gate-hash' }, extraPending ? extraPending.hash : (approved[g] || '—')),
-                        h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门'),
-                        extraPending
-                          ? h('button', {
+                        h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门')),
+                      extraPending
+                        ? h('div', { className: 'govx-review' },
+                          h('p', { className: 'govx-hint' }, '待审：' + g + '，当前脚本哈希 ' + extraPending.hash + '。点「确认批准」才写入。'),
+                          h('button', {
                             className: 'govx-btn', 'data-primary': true,
                             disabled: state.busy || isGlobal, onClick: () => approveGate(g),
-                          }, '确认批准')
-                          : null),
-                      extraPending
-                        ? h('p', { className: 'govx-hint' }, '待审：' + g + '，当前脚本哈希 ' + extraPending.hash + '。点「确认批准」才写入。')
+                          }, '确认批准'))
                         : null)
                   })))
                 : null),
@@ -1194,18 +1224,26 @@ try {
                 'data-warn': driftCount > 0 ? 'true' : undefined,
                 'data-on': driftCount === 0 ? 'true' : undefined,
               }, '漂移 ' + driftCount)),
-          h('p', { className: 'govx-hint' },
-            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount。cordis.patch.yml 里的键按嵌套值比。看板台账、补丁是否登记、CLI 是否在探测路径上，能读到就比，比不上就写在这一行。人审哈希不对某一区做比对。没装上本身不算漂移。'),
+          h('details', { className: 'govx-details' },
+            h('summary', null, '就绪和漂移怎么数'),
+            h('p', { className: 'govx-hint' },
+              '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount。cordis.patch.yml 里的键按嵌套值比。看板台账、补丁是否登记、CLI 是否在探测路径上，能读到就比，比不上就写在这一行。人审哈希不对某一区做比对。没装上本身不算漂移。')),
           diagLive && diagLive.profileReadable === false
             ? h('p', { className: 'govx-hint' }, diagLive.profileNote || '读不到 profile 的 cordis.patch.yml，不能按值判断漂移，也不能写入。')
             : null,
-          h('div', { className: 'govx-label' }, '成本叠注入'),
-          h('p', { className: 'govx-hint' },
-            '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。'),
+          h('div', { className: 'govx-sec' },
+            h('p', { className: 'govx-kicker' }, '哪里在省成本'),
+            h('div', { className: 'govx-label' }, '成本叠注入'),
+            h('p', { className: 'govx-hint' },
+              '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。')),
           !diagLive
             ? null
             : ((diagLive.costOverlap && Array.isArray(diagLive.costOverlap.findings) && diagLive.costOverlap.findings.length > 0)
-              ? h('div', { className: 'govx-gates' }, diagLive.costOverlap.findings.map((finding) => h('div', { className: 'govx-cap', key: finding.id },
+              ? h('div', { className: 'govx-gates' }, diagLive.costOverlap.findings.map((finding) => h('div', {
+                className: 'govx-cap govx-cost',
+                key: finding.id,
+                'data-stacked': finding.stacked === 'yes' || finding.stacked === 'no' ? finding.stacked : 'possible',
+              },
                 h('div', { className: 'govx-cap-head' },
                   h('span', { className: 'govx-cap-title' }, finding.title || finding.id),
                   h('span', {
@@ -1228,7 +1266,8 @@ try {
                 ? state.installPreview.costOverlap.findings.filter((finding) => finding.stacked !== 'no').map((finding) => h('p', { className: 'govx-hint', key: 'cost-' + finding.id },
                   (finding.stacked === 'yes' ? '会叠上' : '可能叠上') + '：' + (finding.title || '') + '。' + (finding.change || '')))
                 : null,
-              h('div', { className: 'govx-row' },
+              h('div', { className: 'govx-actions' },
+                h('span', { className: 'govx-kicker' }, '人来确认'),
                 Array.isArray(state.installPreview.items) && state.installPreview.items.some((item) => item.installable === true)
                   ? h('button', {
                     className: 'govx-btn',
@@ -1243,6 +1282,9 @@ try {
                   onClick: cancelInstall,
                 }, '取消')))
             : null,
+          h('div', { className: 'govx-sec' },
+            h('p', { className: 'govx-kicker' }, '这些插件怎么配合'),
+            h('p', { className: 'govx-hint' }, '人怎么管理这套配合：每一行末尾先准备，再确认写入或确认安装。看推荐片段不写入 profile。')),
           coopRows.length === 0
             ? null
             : h('div', { className: 'govx-gates' }, coopRows.map((d) => {
@@ -1271,16 +1313,19 @@ try {
                     'data-on': String(d.hasDrift !== true),
                   }, d.hasDrift === true ? '有漂移' : '无漂移')),
                 d.detail ? h('p', { className: 'govx-hint' }, d.detail) : null,
-                h('dl', { className: 'govx-kv' },
-                  h('dt', null, '能力'),
-                  h('dd', null, d.capability || d.role || '—'),
-                  h('dt', null, '交接'),
-                  h('dd', null, (handoff.plugin || '—') + (handoff.gap ? '。缺口：' + handoff.gap : '')),
-                  h('dt', null, '成本'),
-                  h('dd', null,
-                    (axes.map((a) => axisName[a] || a).join(' / ') || '—')
-                    + (cost.posture ? '。' + cost.posture : '')
-                    + (cost.sole ? ' 独占：' + cost.sole : ''))),
+                h('dl', { className: 'govx-lanes' },
+                  h('div', { className: 'govx-lane' },
+                    h('dt', null, '能力'),
+                    h('dd', null, d.capability || d.role || '—')),
+                  h('div', { className: 'govx-lane' },
+                    h('dt', null, '交接'),
+                    h('dd', null, (handoff.plugin || '—') + (handoff.gap ? '。缺口：' + handoff.gap : ''))),
+                  h('div', { className: 'govx-lane', 'data-cost': 'true' },
+                    h('dt', null, '成本'),
+                    h('dd', null,
+                      (axes.map((a) => axisName[a] || a).join(' / ') || '—')
+                      + (cost.posture ? '。' + cost.posture : '')
+                      + (cost.sole ? ' 独占：' + cost.sole : '')))),
                 d.installed !== true && d.installCmd
                   ? h('p', { className: 'govx-hint' },
                     '将安装：', h('code', null, d.installCmd),
@@ -1304,7 +1349,8 @@ try {
                     p.matches === true ? '。已登记。' : '。还没同时满足「文件在、且已登记」。',
                     ' 不写入：' + (p.writeBlock || '面板不生成补丁。'))))
                   : null,
-                h('div', { className: 'govx-row' },
+                h('div', { className: 'govx-actions' },
+                  h('span', { className: 'govx-kicker' }, '人来确认'),
                   h('button', {
                     className: 'govx-btn',
                     disabled: state.busy,
@@ -1332,7 +1378,7 @@ try {
                         h('code', null, change.key),
                         ' ' + showVal(change.before) + ' → ' + showVal(change.after))))
                       : null,
-                    h('div', { className: 'govx-row' },
+                    h('div', { className: 'govx-actions' },
                       preview.writable === true && Array.isArray(preview.changes) && preview.changes.length > 0
                         ? h('button', {
                           className: 'govx-btn',
@@ -1356,7 +1402,10 @@ try {
             })))
         const globalView = h('div', { className: 'govx-gates' },
           coopCard,         // 主线：插件配合 + 成本口径
+          h('p', { className: 'govx-kicker' }, '写下给各区看的说明'),
           globalCard,       // 说明文字：定位 / 联动 / 验收，JSON 在高级入口
+          h('p', { className: 'govx-kicker' }, '约束怎么划'),
+          h('p', { className: 'govx-hint' }, '共享设施本机一份只读，每个项目只定 docs.method。'),
           rulesCard,        // 识别规则（内置只读，人类可读）
           injectionsCard,   // AGENTS.md / skills（只读）
           sharedCard,       // 共享设施（只读）
@@ -1377,48 +1426,69 @@ try {
           ? sig.red
           : Object.values(info.latestVerdicts || {}).filter((v) => v && v.verdict === 'FAIL').length
         const methodMismatch = Boolean(fp && fp.ok !== false && fp.mismatch)
+        const methodMark = !fp || fp.ok === false
+          ? h('span', { className: 'govx-pill' }, '目录未体检')
+          : (methodMismatch
+            ? h('span', { className: 'govx-pill', 'data-warn': 'true' },
+              '声明 ' + (fp.declared || '—') + ' · 目录 ' + (fp.inferred || '—'))
+            : (!fp.declared
+              ? h('span', { className: 'govx-pill' }, fp.inferred ? ('未声明 · 目录像 ' + fp.inferred) : '未声明方法')
+              : h('span', { className: 'govx-pill', 'data-on': 'true' }, '声明与目录一致')))
         const statusBar = chosen && chosen.present !== false
           ? h('section', { className: 'govx-status' },
-            h('div', { className: 'govx-status-row' },
-              h('span', { className: 'govx-pill', 'data-on': String(Boolean(chosen.arch && chosen.arch.locked)) },
-                chosen.arch && chosen.arch.locked ? '已锁定' : '可首次搭建'),
-              !fp || fp.ok === false
-                ? h('span', { className: 'govx-pill' }, '目录未体检')
-                : (methodMismatch
-                  ? h('span', { className: 'govx-pill', 'data-warn': 'true' },
-                    '声明 ' + (fp.declared || '—') + ' · 目录 ' + (fp.inferred || '—'))
-                  : (!fp.declared
-                    ? h('span', { className: 'govx-pill' }, fp.inferred ? ('未声明 · 目录像 ' + fp.inferred) : '未声明方法')
-                    : h('span', { className: 'govx-pill', 'data-on': 'true' }, '声明与目录一致'))),
-              h('span', { className: 'govx-pill', 'data-warn': pendingCount > 0 ? 'true' : undefined, 'data-on': pendingCount > 0 ? undefined : 'true' },
-                pendingCount > 0 ? ('待审 ' + pendingCount) : '无待审'),
-              h('span', { className: 'govx-pill', 'data-bad': redCount > 0 ? 'true' : undefined, 'data-on': redCount > 0 ? undefined : 'true' },
-                redCount > 0 ? ('红灯 ' + redCount) : '无红灯')),
+            h('div', { className: 'govx-marks' },
+              h('div', { className: 'govx-mark' },
+                h('span', { className: 'govx-kicker' }, '架构'),
+                h('span', { className: 'govx-pill', 'data-on': String(Boolean(chosen.arch && chosen.arch.locked)) },
+                  chosen.arch && chosen.arch.locked ? '已锁定' : '可首次搭建')),
+              h('div', { className: 'govx-mark' },
+                h('span', { className: 'govx-kicker' }, '文档方法'),
+                methodMark),
+              h('div', { className: 'govx-mark' },
+                h('span', { className: 'govx-kicker' }, '人审'),
+                h('span', { className: 'govx-pill', 'data-warn': pendingCount > 0 ? 'true' : undefined, 'data-on': pendingCount > 0 ? undefined : 'true' },
+                  pendingCount > 0 ? ('待审 ' + pendingCount) : '无待审')),
+              h('div', { className: 'govx-mark' },
+                h('span', { className: 'govx-kicker' }, '闸门'),
+                h('span', { className: 'govx-pill', 'data-bad': redCount > 0 ? 'true' : undefined, 'data-on': redCount > 0 ? undefined : 'true' },
+                  redCount > 0 ? ('红灯 ' + redCount) : '无红灯'))),
             h('p', { className: 'govx-hint' },
               '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是人审记录里的哈希还没对上当前脚本。点闸门行上的「确认批准」才写入。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
           : null
 
         const workspaceView = h('div', { className: 'govx-gates' },
           statusBar,
+          h('p', { className: 'govx-kicker' }, '这一区的文档方法'),
           archCard,
           fpCard,
+          h('p', { className: 'govx-kicker' }, '人审这一区的闸门'),
           gateCard,
           lastCard)
 
         return h('div', { className: 'govx-page' },
           h('header', { className: 'govx-header' },
-            h('div', null,
+            h('div', { className: 'govx-header-top' },
               h('h2', { className: 'govx-h2' }, '治理环'),
-              h('p', { className: 'govx-sub' },
-                isGlobal
-                  ? '缝合各插件，管它们怎么配合，并在聚合能力时省成本。共享设施本机一份、锁定区不在这里改文件，是约束怎么划。'
-                  : '本区只定文档方法。未锁定可首次搭建，锁定后只派发整理任务。'),
-              h('details', { className: 'govx-details' },
-                h('summary', null, '共享设施为什么不在各区里改'),
-                h('p', { className: 'govx-hint' },
-                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局配合」。'))),
-            h('span', { className: 'govx-pill', 'data-on': 'true' },
-              '版本 ' + (status.version || '?') + ' · 人审归宿主')),
+              h('span', { className: 'govx-pill', 'data-on': 'true' },
+                '版本 ' + (status.version || '?') + ' · 人审归宿主')),
+            h('div', { className: 'govx-lead' },
+              h('div', { className: 'govx-lead-item' },
+                h('p', { className: 'govx-kicker' }, '这些插件怎么配合'),
+                h('p', { className: 'govx-hint' }, '每个插件贡献一条能力，交给下一个插件。同一件事只让一个插件做。')),
+              h('div', { className: 'govx-lead-item' },
+                h('p', { className: 'govx-kicker' }, '人怎么管理这套配合'),
+                h('p', { className: 'govx-hint' }, '写入推荐配置、安装缺失插件、批准闸门，都是先准备，再由人确认。打开面板不会写入。')),
+              h('div', { className: 'govx-lead-item' },
+                h('p', { className: 'govx-kicker' }, '哪里在省成本'),
+                h('p', { className: 'govx-hint' }, '省的是上下文、Token 和配额。成本叠注入只标会叠上、可能叠上、未叠上。'))),
+            h('p', { className: 'govx-sub' },
+              isGlobal
+                ? '现在看的是全机配合。共享设施本机一份只读，每个项目只定自己的文档方法。'
+                : '现在看的是这一区。未锁定可首次搭建，锁定后只派发整理任务。待审闸门在下面点「确认批准」。'),
+            h('details', { className: 'govx-details' },
+              h('summary', null, '共享设施为什么不在各区里改'),
+              h('p', { className: 'govx-hint' },
+                '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局配合」。'))),
 
           state.error ? h('div', { className: 'govx-err' }, state.error) : null,
 
