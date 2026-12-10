@@ -33,6 +33,7 @@ import { fingerprint } from './lib/fingerprint.js'
 import { injectionBoard } from './lib/injections.js'
 import { auditStitchStatus } from './lib/services/stitch-blueprint.js'
 import { applyAlignment, diagnosePluginAlignment, generateAlignmentPatchSnippet, previewAlignmentApply } from './lib/services/stitch-sync.js'
+import { applyStitchInstall, previewStitchInstall } from './lib/services/stitch-install.js'
 import {
   getPipelineStatus,
   autoReflowFailure,
@@ -512,6 +513,12 @@ export function apply (ctx, config = {}) {
     },
     async stitchApply (pluginId, confirm) {
       return applyAlignment(pluginId, confirm)
+    },
+    async stitchInstallPreview (pluginIds) {
+      return previewStitchInstall(pluginIds)
+    },
+    async stitchInstall (pluginIds, confirm) {
+      return applyStitchInstall(pluginIds, confirm)
     },
     async injections () {
       return { ok: true, items: injectionBoard() }

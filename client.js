@@ -246,7 +246,7 @@ try {
           globalJson: '', globalDraft: null, globalDirty: false, globalJsonError: null, globalEpoch: 0, gateDraft: {},
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
-          coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null,
+          coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null, installPreview: null,
         })
 
         // D-39（用户 m02544）：识别规则 fingerprints 是内置只读的，不进可编辑 JSON。
@@ -479,6 +479,43 @@ try {
 
         const cancelApply = React.useCallback(() => {
           setState((s) => ({ ...s, applyPreview: null }))
+        }, [])
+
+        const previewInstall = React.useCallback(async (pluginIds) => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-install-preview', pluginIds })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            installPreview: result && result.ok === true ? result : null,
+            error: result && result.ok === true ? null : ((result && result.message) || '安装预览没读到'),
+          }))
+        }, [])
+
+        const confirmInstall = React.useCallback(async () => {
+          const items = state.installPreview && Array.isArray(state.installPreview.items) ? state.installPreview.items : []
+          const pluginIds = items.filter((item) => item && item.installable === true).map((item) => item.id)
+          if (pluginIds.length === 0) return
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-install', pluginIds, confirm: true })
+          let coopDiag = null
+          if (result && result.diagnose && result.diagnose.ok === true) coopDiag = result.diagnose
+          else {
+            const diag = await callApiRaw('POST', { action: 'stitch-diagnose' })
+            if (diag && diag.ok === true) coopDiag = diag
+          }
+          setState((s) => ({
+            ...s,
+            busy: false,
+            installPreview: null,
+            coopDiag: coopDiag || s.coopDiag,
+            last: result,
+            error: result && result.ok === true ? null : ((result && result.message) || '没有装上'),
+          }))
+        }, [state.installPreview])
+
+        const cancelInstall = React.useCallback(() => {
+          setState((s) => ({ ...s, installPreview: null }))
         }, [])
 
         const showSnippet = React.useCallback(async (pluginId) => {
@@ -1115,10 +1152,18 @@ try {
               h('div', { className: 'govx-label' }, '插件配合'),
               h('p', { className: 'govx-hint' },
                 '主线入口。每一行是一个被缝进来的插件：在不在位、配置有没有漂移、贡献哪条能力、交给谁、缺口是什么、这条能力怎么省成本。')),
-            h('button', {
-              className: 'govx-btn', 'data-primary': true,
-              disabled: state.busy, onClick: refreshCoop,
-            }, state.busy ? '读取中…' : '刷新配合')),
+            h('div', { className: 'govx-row' },
+              h('button', {
+                className: 'govx-btn', 'data-primary': true,
+                disabled: state.busy, onClick: refreshCoop,
+              }, state.busy ? '读取中…' : '刷新配合'),
+              coopRows.some((row) => row.installed !== true && String(row.installCmd || '').indexOf('dsh plugin --profile web add ') === 0)
+                ? h('button', {
+                  className: 'govx-btn',
+                  disabled: state.busy,
+                  onClick: () => previewInstall(coopRows.filter((row) => row.installed !== true && String(row.installCmd || '').indexOf('dsh plugin --profile web add ') === 0).map((row) => row.id)),
+                }, '准备补齐缺失')
+                : null)),
           h('p', { className: 'govx-hint' },
             '聚合能力时，同一件事只让一个插件做，不把每个插件的注入都叠进每个会话。成本挂在这一行上，只写已有的省法，不写数字。'),
           readyCount === null
@@ -1155,6 +1200,33 @@ try {
                 h('p', { className: 'govx-hint' }, finding.detail || ''),
                 h('p', { className: 'govx-hint' }, '可以改：' + (finding.change || '')))))
               : h('p', { className: 'govx-hint' }, '当前在位的插件里，没有读到会叠进会话的上下文或配额。')),
+          state.installPreview
+            ? h('div', { className: 'govx-cap' },
+              h('p', { className: 'govx-hint' }, state.installPreview.message || '确认后才会安装。这次还没有装。'),
+              Array.isArray(state.installPreview.items)
+                ? state.installPreview.items.map((item) => h('p', { className: 'govx-hint', key: item.id },
+                  (item.title || item.id) + '：' + (item.command || ''),
+                  item.installable === true ? '。将安装。' : '。' + (item.message || '不安装。')))
+                : null,
+              state.installPreview.costOverlap && Array.isArray(state.installPreview.costOverlap.findings)
+                ? state.installPreview.costOverlap.findings.filter((finding) => finding.stacked !== 'no').map((finding) => h('p', { className: 'govx-hint', key: 'cost-' + finding.id },
+                  (finding.stacked === 'yes' ? '会叠上' : '可能叠上') + '：' + (finding.title || '') + '。' + (finding.change || '')))
+                : null,
+              h('div', { className: 'govx-row' },
+                Array.isArray(state.installPreview.items) && state.installPreview.items.some((item) => item.installable === true)
+                  ? h('button', {
+                    className: 'govx-btn',
+                    'data-primary': true,
+                    disabled: state.busy,
+                    onClick: confirmInstall,
+                  }, '确认安装')
+                  : null,
+                h('button', {
+                  className: 'govx-btn',
+                  disabled: state.busy,
+                  onClick: cancelInstall,
+                }, '取消')))
+            : null,
           coopRows.length === 0
             ? null
             : h('div', { className: 'govx-gates' }, coopRows.map((d) => {
@@ -1194,7 +1266,11 @@ try {
                     + (cost.posture ? '。' + cost.posture : '')
                     + (cost.sole ? ' 独占：' + cost.sole : ''))),
                 d.installed !== true && d.installCmd
-                  ? h('p', { className: 'govx-hint' }, '安装：', h('code', null, d.installCmd))
+                  ? h('p', { className: 'govx-hint' },
+                    '将安装：', h('code', null, d.installCmd),
+                    String(d.installCmd).indexOf('dsh plugin --profile web add ') === 0
+                      ? '。确认后才执行。'
+                      : '。这不是 dsh 插件包。面板不执行全局安装。')
                   : null,
                 Array.isArray(d.configs) && d.configs.length > 0
                   ? h('div', null, d.configs.map((c) => h('p', { className: 'govx-hint', key: c.key },
@@ -1224,6 +1300,13 @@ try {
                       disabled: state.busy,
                       onClick: () => previewApply(d.id),
                     }, '准备写入')
+                    : null,
+                  d.installed !== true
+                    ? h('button', {
+                      className: 'govx-btn',
+                      disabled: state.busy,
+                      onClick: () => previewInstall([d.id]),
+                    }, '准备安装')
                     : null),
                 preview
                   ? h('div', { className: 'govx-cap' },

@@ -35,7 +35,7 @@
 
 点「全局配合」时，右侧卡片顺序是：
 
-1. **插件配合**：主线入口。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行还有能力、交接与缺口、成本口径，以及「成本叠注入」。按钮是「刷新配合」「看推荐片段」「准备写入」。片段只展示，不写入 profile。写入要先看到差异，再按「确认写入」。成本写在这张卡上，不另开一张卡，也不报 Token 数。
+1. **插件配合**：主线入口。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行还有能力、交接与缺口、成本口径，以及「成本叠注入」。按钮是「刷新配合」「看推荐片段」「准备写入」「准备安装」「准备补齐缺失」。片段只展示，不写入 profile。写入要先看到差异，再按「确认写入」。安装要先看到将执行的 `dsh plugin --profile web add`，再按「确认安装」。`dsh-gate` 没有「确认安装」。成本写在这张卡上，不另开一张卡，也不报 Token 数。
 2. **全局说明（本机一份，可调）**：说明文字。分段编辑「这个插件做什么」「给所有区看的一句说明」「插件联动」「验收说明」。自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局说明」。这些说明不会去改别的插件，也不参与判定。
 3. **知识库架构识别规则（内置只读）**
 4. **全局注入（AGENTS.md / skills，只读）**
@@ -88,6 +88,8 @@
 - `approvalToken`：人审记录在各工作区的 `agent/gate-approvals.json`，只能由终端 `dsh-gate approve` 写入。面板不对某一区的哈希做比对，也不写入。
 
 「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
+
+不在位的插件包可以「准备安装」或「准备补齐缺失」。预览列出 `dsh plugin --profile web add <包名>`，并带上把这些插件算成在位之后的成本叠注入。`stitch-install` 必须带 `confirm: true` 才执行。包名只来自蓝图，参数是数组，不是 shell 字符串。装完再探测 `profiles/web/node_modules/<包名>/package.json`。命令退出但包仍不在，不算在位。`dsh-gate` 不走这条命令。它是 CLI，面板不执行 `npm install -g`，也不把没找到的可执行文件说成在位。
 
 同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩，以及 modsearch 的 `fetchProvider`。`dsh-context` 的前后缀如果写在 `cordis.patch.yml` 的 `dsh-context` 或 `context` 段（`systemPromptPrefix` / `systemPromptSuffix`，或带 `prompt` 的同名键，也可以在 `config` 下），空值是「未叠上」，有正文是「会叠上」。面板不展示这段正文，也不报 Token 数。设置页「设置 → 插件 → dsh-context → Configuration」里的前后缀如果没写进这份 YAML，本仓库没有它的落盘路径，仍是「可能叠上」。用量仍是启发式估算，不是账单。
 
