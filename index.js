@@ -461,12 +461,23 @@ export function apply (ctx, config = {}) {
      * 把一条 `{name, script, pass, why}` 写进**本区** agent/workflow.json 的 docs.gates.add
      * （复用 writeProjectScheme 的全部围栏：路径固定、未知键拒、符号链接拒、原子 rename）。
      * 这里只改描述文字，不替人改脚本；脚本一改，人审 hash 会变（旧批准失效）由 CLI 把关。
+     * 「保存验收条件」和「添加自定义闸门」都进这里。写入前看 architectureState：
+     * 锁定（有会话，或 agent/workflow.json 与 VERIFY.md 都在）就拒绝，不写盘。
      */
     async setGatePass (workspaceId, gate) {
       const base = resolveWorkspaceRoot(workspaceId)
-      if (!base) return { ok: false, message: '未知工作区：' + String(workspaceId) }
+      if (!base) return { ok: false, written: false, message: '未知工作区：' + String(workspaceId) }
       if (!gate || typeof gate !== 'object' || typeof gate.name !== 'string' || typeof gate.script !== 'string') {
-        return { ok: false, message: '闸门条目需要 name 与 script' }
+        return { ok: false, written: false, message: '闸门条目需要 name 与 script' }
+      }
+      const arch = architectureState(base)
+      if (arch.locked) {
+        return {
+          ok: false,
+          written: false,
+          locked: true,
+          message: '架构已锁定，不能从面板改自定义闸门。这次没有写盘。',
+        }
       }
       const add = { name: gate.name, script: gate.script }
       if (typeof gate.pass === 'string') add.pass = gate.pass
@@ -523,8 +534,8 @@ export function apply (ctx, config = {}) {
     },
     /**
      * 人审写入。根只从 workspaceId 查宿主台账。
-     * 不看 architectureState：那把锁只拒绝 applyArchitecture 改骨架。
-     * 自定义闸门的保存仍不检查锁定，这里也不替它加上或拿掉。
+     * 不看 architectureState。锁定拒绝的是 applyArchitecture 改骨架，以及 setGatePass 改自定义闸门。
+     * 「确认批准」在锁定区仍然写入。
      */
     async approveGate (workspaceId, gateName, confirm) {
       const base = resolveWorkspaceRoot(workspaceId)

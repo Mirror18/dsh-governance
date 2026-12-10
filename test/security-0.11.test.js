@@ -106,7 +106,7 @@ test('V3：gate action 即使带合法 16 位 hex approvedHash，也不得把令
   }), res)
 
   // 修复前 call[4] === '0123456789abcdef'（令牌被原样注入 env）→ 红。
-  // 修复后 GUI 通道一律不下发令牌；人审令牌由人在终端 DSH_GATE_APPROVED=... 自己带。
+  // 修复后 GUI 通道一律不下发令牌。人审写入 agent/gate-approvals.json，不从请求体注入。
   assert.equal(seen.length, 1)
   assert.equal(seen[0][4], undefined, '插件不得从请求体接收并转发人审令牌')
 })
