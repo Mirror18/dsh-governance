@@ -1,3 +1,7 @@
+## 治理环界面（2026-12-10，版本号仍是 0.12.0）
+
+按业务把治理环排清楚。页头三格一直在：这些插件怎么配合、人怎么管理这套配合、哪里在省成本。插件配合卡里，成本叠注入单独成段，每一行分成能力、交接、成本，行末是准备写入 / 确认写入、准备安装 / 确认安装。工作区状态栏分成架构、文档方法、人审、闸门四格。待审闸门的「确认批准」跟在该行的哈希说明旁边。760px 及更窄时，页头三格和能力三格改成一列，状态四格改成两列。入口仍叫「治理环」。自定义闸门的「保存验收条件」「添加自定义闸门」代码不读锁定；锁定区能不能从面板改，用户还没定，不把它写成已经允许或已经禁止。`package.json` 的 `dsh.bundle.patch`、`cordis.patch.yml` 和 `files` 未动。
+
 ## 插件配合（2026-12-10，版本号仍是 0.12.0）
 
 人审改到治理环的闸门行：待审时写出闸门名和当前脚本的 16 位哈希，点「确认批准」才写入该区 `agent/gate-approvals.json`。没有确认不写。合格判定仍要脚本哈希与人审记录一致，这套条件没有放宽。随包 CLI 的 `dsh-gate approve <闸门名>` 与面板「确认批准」写同一份记录，合法闸门成功退出。插件的 `ACTIONS` 和路由的 `GATE_ACTIONS` 都不含 `approve`。面板没有「复制 approve 命令」。
@@ -8,7 +12,7 @@
 
 主线按用户定的来写：缝合 DSH 里的各个插件，管它们怎么配合，管人怎么管理，并在聚合能力时省成本。共享设施本机一份只读、锁定工作区不在面板里改文件，仍是约束怎么划。
 
-- 全局视图第一张卡是「插件配合」。一行一个蓝图插件。在位看 `installed` / `dataReady`，就绪个数看 `summary.ready`，漂移看 `hasDrift` / `driftCount`。能力、交接、缺口、成本口径在同一行。成本不写数字，不另开卡。
+- 全局视图第一张卡是「插件配合」。一行一个蓝图插件。在位看 `installed` / `dataReady`，就绪个数看 `summary.ready`，漂移看 `hasDrift` / `driftCount`。后来的界面把这一行分成能力、交接、成本三格，卡内先写「哪里在省成本」，再写「这些插件怎么配合」，见上一节。成本不写数字，不另开卡。
 - 「刷新配合」走 `stitch-diagnose`。「看推荐片段」走 `stitch-snippet`，只展示，不写入 profile。「准备写入」先给出差异，「确认写入」才改 `cordis.patch.yml` 里该插件的推荐键。文件缺失、符号链接或不是 `- id:` 分段时不写。`arch` 响应带 `stitchDiagnose`。
 - 漂移按嵌套值比对，不再用键名子串。`installed` 不单独计入漂移。`configs` 与 `patches` 都空时，没装上也是无漂移。`dsh-gate` 的 `architecture` 把探测路径上有没有可执行文件当成 `matches`，没有则这一行有漂移。看板的 `allowClaimFromLinkedRoots` 和 `isolation` 读 `~/.dsh/dsh-taskboard.json`，面板不改这份台账；patch 里已经有的认领键可以确认后改。补丁只核对 profile 的 `patches/` 和 `pnpm-workspace.yaml`，不生成补丁。插件配合这张卡不比对、不写人审哈希。`dsh-context` 的前后缀若写在 `cordis.patch.yml` 里，按空或非空标成未叠上或会叠上，不展示正文；没写进 YAML 时仍是可能叠上，并写明设置页路径。成本不报 Token 数。
 - 蓝图补上 `dsh-squeeze`、`billion-context`、`dsh-context`、`dsh-planning-with-files`、`@liustack/modsearch`，以及每项的 `capability` / `handoff` / `cost`。`configs` 为空的项不因没装上而算漂移。
