@@ -1,4 +1,4 @@
-// dsh-governance 设置面板（浏览器侧）：侧栏、页标题、设置页签都叫「插件缝合」。
+// dsh-governance 设置面板（浏览器侧）：侧栏、页标题、设置页签都叫「治理环」。
 // 手写在 dsh 模块加载器格式里；整文件包在 try 里，出错也不会拖垮宿主 web。
 //
 // 这个插件的事情：缝合 DSH 里的各个插件，管它们怎么配合，管人怎么管理这套配合，
@@ -475,7 +475,7 @@ try {
 
         if (state.phase === 'loading') {
           return h('div', { className: 'govx-page' },
-            h('p', { className: 'govx-hint' }, '正在读取插件缝合…'))
+            h('p', { className: 'govx-hint' }, '正在读取治理环…'))
         }
         if (state.phase === 'error') {
           return h('div', { className: 'govx-page' },
@@ -1210,7 +1210,7 @@ try {
         return h('div', { className: 'govx-page' },
           h('header', { className: 'govx-header' },
             h('div', null,
-              h('h2', { className: 'govx-h2' }, '插件缝合'),
+              h('h2', { className: 'govx-h2' }, '治理环'),
               h('p', { className: 'govx-sub' },
                 isGlobal
                   ? '缝合各插件，管它们怎么配合，并在聚合能力时省成本。共享设施本机一份、锁定区不在这里改文件，是约束怎么划。'
@@ -1238,11 +1238,11 @@ try {
             { name: 'main', key: PANEL_KEY }, Panel,
           )))
           disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '插件缝合' },
+            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '治理环' },
             SidebarIcon,
           )))
           disposers.push(ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register(
-            { name: 'settings.plugins.tab', id: 'governance', order: 61, label: () => '插件缝合' },
+            { name: 'settings.plugins.tab', id: 'governance', order: 61, label: () => '治理环' },
             Panel,
           )))
           return () => { for (const d of disposers.reverse()) { try { d() } catch {} } }

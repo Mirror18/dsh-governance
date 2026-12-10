@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Plugin stitching",
+    "title": "Governance ring",
     "description": "Stitches DSH plugins together, manages how they hand off, and keeps aggregated capabilities from stacking cost into every session.",
     "detail": "README.md"
   }
