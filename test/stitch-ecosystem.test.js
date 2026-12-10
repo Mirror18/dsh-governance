@@ -8,9 +8,12 @@ import {
   auditStitchStatus,
 } from '../lib/services/stitch-blueprint.js'
 import {
+  assessCostOverlap,
   diagnosePluginAlignment,
+  applyAlignment,
   generateAlignmentPatchSnippet,
 } from '../lib/services/stitch-sync.js'
+import { parseIdBlocks } from '../lib/services/patch-edit.js'
 import {
   buildDocScaffoldContent,
   scaffoldEntry,
@@ -117,6 +120,64 @@ test('配合字段：能力、交接、成本口径随诊断返回，成本文�
   assert.equal(audit.items[0].capability, diag.diagnoses[0].capability)
 })
 
+test('diagnose 按嵌套值判断漂移，注释和未装上都不造成假漂移', () => {
+  const sourceText = [
+    '# runtimeMemory.bm25Recall: true',
+    '- id: mnemon',
+    '  storageScope: global',
+    '  runtimeMemory:',
+    '    bm25Recall: true',
+    '    inheritToSubagents: true',
+    '  idleReview:',
+    '    mode: silent',
+    '    trigger: spawn',
+    '  memoryView: default-three-tier',
+    '',
+  ].join('\n')
+  const diag = diagnosePluginAlignment('dsh-mnemon', { sourceText })
+  const byKey = Object.fromEntries(diag.diagnoses[0].configs.map((cfg) => [cfg.key, cfg]))
+  assert.equal(byKey['runtimeMemory.bm25Recall'].matches, true)
+  assert.equal(byKey['runtimeMemory.bm25Recall'].actual, true)
+  assert.equal(byKey.storageScope.matches, false)
+  assert.equal(byKey.storageScope.actual, 'global')
+  assert.equal(byKey.memoryView.matches, true)
+  assert.equal(diag.diagnoses[0].hasDrift, true)
+  const gate = diagnosePluginAlignment('dsh-gate', { sourceText })
+  assert.equal(gate.diagnoses[0].configs.every((cfg) => cfg.valueStatus === 'outside'), true)
+  assert.equal(gate.diagnoses[0].hasDrift, false)
+})
+
+test('成本叠注入只写口径，不写数字', () => {
+  const parsed = parseIdBlocks([
+    '- id: compaction-basic',
+    '  auto: true',
+    '- id: command-compact',
+    '  disabled: false',
+    '- id: modsearch',
+    '  fetchProvider: cloud',
+  ].join('\n'))
+  const overlap = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+    { id: 'dsh-mnemon', installed: true, configs: [{ key: 'memoryView', matches: false }] },
+    { id: 'billion-context', installed: true, configs: [] },
+    { id: 'dsh-planning-with-files', installed: true, configs: [] },
+    { id: 'dsh-squeeze', installed: true, configs: [] },
+    { id: '@liustack/modsearch', installed: true, configs: [] },
+  ], parsed)
+  assert.ok(overlap.findings.length >= 4)
+  const blob = overlap.findings.map((item) => item.detail + item.change).join('\n')
+  assert.equal(/\d/.test(blob), false)
+  assert.equal(overlap.findings.find((item) => item.id === 'billion-context-stack').stacked, 'yes')
+  assert.equal(overlap.findings.find((item) => item.id === 'modsearch-quota').stacked, 'yes')
+  assert.equal(overlap.findings.find((item) => item.id === 'dsh-context-prefix').stacked, 'possible')
+})
+
+test('没有 confirm 不写入 profile', () => {
+  const denied = applyAlignment('dsh-mnemon', false)
+  assert.equal(denied.ok, false)
+  assert.match(denied.message, /没有写 profile/)
+})
+
 test('diagnosePluginAlignment: 精确识别插件配置对齐与配置漂移', () => {
   const diagAll = diagnosePluginAlignment()
   assert.equal(diagAll.ok, true)
@@ -181,6 +242,8 @@ test('route: stitch-blueprint / stitch-diagnose / stitch-snippet API 路由', as
     stitchBlueprint: async () => auditStitchStatus(),
     stitchDiagnose: async (pluginId) => diagnosePluginAlignment(pluginId),
     stitchSnippet: async (pluginId) => generateAlignmentPatchSnippet(pluginId),
+    stitchApplyPreview: async () => ({ ok: true, writable: false, changes: [] }),
+    stitchApply: async () => ({ ok: true, wrote: false }),
   }
 
   const route = makeGovernanceRoute(api)
@@ -209,4 +272,8 @@ test('route: stitch-blueprint / stitch-diagnose / stitch-snippet API 路由', as
   const res4 = makeRes()
   await route.handler(makeReq({ body: { action: 'stitch-snippet' } }), res4)
   assert.equal(res4.statusCode, 400)
+
+  const res5 = makeRes()
+  await route.handler(makeReq({ body: { action: 'stitch-apply', pluginId: 'dsh-mnemon' } }), res5)
+  assert.equal(res5.statusCode, 400)
 })

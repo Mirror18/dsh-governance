@@ -83,6 +83,9 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   assert.match(card, /刷新配合/)
   assert.match(card, /看推荐片段/)
   assert.match(card, /不写入 profile/)
+  assert.match(card, /准备写入/)
+  assert.match(card, /确认写入/)
+  assert.match(card, /成本叠注入/)
   assert.equal(card.includes('overallAligned'), false)
   assert.equal(card.includes('status.installed'), false)
   assert.match(client, /工作流相关插件（进程级共享，只读）/)
@@ -130,6 +133,8 @@ test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 ac
     'cross-task-prepare',
     'stitch-diagnose',
     'stitch-snippet',
+    'stitch-apply-preview',
+    'stitch-apply',
     'full-stitch-config',
     'auto-reflow',
     'match-task',

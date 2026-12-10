@@ -35,8 +35,8 @@
 
 点「全局配合」时，右侧卡片顺序是：
 
-1. **插件配合**：主线入口。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行还有能力、交接与缺口、成本口径。按钮是「刷新配合」和「看推荐片段」。片段只展示，不写入 profile。成本写在这一行上，不另开一张卡。
-2. **全局说明（本机一份，可调）**：说明文字。分段编辑「这个插件做什么」「给所有区看的一句说明」「插件联动」「验收说明」。自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局说明」。改这里不改判定，也不改别的插件的配置。
+1. **插件配合**：主线入口。读 `stitch-diagnose` 的 `installed`、`dataReady`、`hasDrift`、`driftCount`，以及 `summary.ready`（`installed` 且 `dataReady` 的个数）。每一行还有能力、交接与缺口、成本口径，以及「成本叠注入」。按钮是「刷新配合」「看推荐片段」「准备写入」。片段只展示，不写入 profile。写入要先看到差异，再按「确认写入」。成本写在这张卡上，不另开一张卡，也不报 Token 数。
+2. **全局说明（本机一份，可调）**：说明文字。分段编辑「这个插件做什么」「给所有区看的一句说明」「插件联动」「验收说明」。自由 JSON 收在「高级：自由 JSON」里，按钮是「保存全局说明」。这些说明不会去改别的插件，也不参与判定。
 3. **知识库架构识别规则（内置只读）**
 4. **全局注入（AGENTS.md / skills，只读）**
 5. **共享设施（全项目一份，只读）**
@@ -77,7 +77,11 @@
 
 「插件配合」读的是 `diagnosePluginAlignment()`。`arch` 响应里带 `stitchDiagnose`。刷新走 `POST` action `stitch-diagnose`。推荐片段走 `stitch-snippet`，只展示，不写入 profile。
 
-一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。没装上也算 `hasDrift`。配置键是在 profile 的 `cordis.patch.yml` 里做子串查找，不比对推荐值。蓝图里 `configs` 为空的插件，漂移只来自没装上。
+一行的在位看该行的 `installed` 与 `dataReady`。就绪个数看 `summary.ready`。配置漂移看该行的 `hasDrift` 和总数 `driftCount`。漂移只发生在 `file` 含 `cordis.patch.yml` 的键上：按 `- id:` 分段读出嵌套值，和推荐值比。推荐对象只要求列出的字段一致，旁边多出来的键不算漂移。键缺失或值不同，`matches` 为 false。注释里出现键名不算已配置。没装上本身不算漂移。不在 `cordis.patch.yml` 里的键（例如 `dsh-gate` 的 `architecture`、看板的 `isolation`）`valueStatus` 是 `outside`，不参与漂移，面板也不写它们。
+
+「准备写入」走 `stitch-apply-preview`，先列出 `before → after`。`stitch-apply` 必须带 `confirm: true` 才写。它只改该插件在蓝图里、且落在 `cordis.patch.yml` 的键，保留其它 `- id:` 段、注释和未点名的键。profile 目录不存在、文件不存在、文件不是普通文件、或内容不是按 `- id:` 分段时，不新建、不整文件重写，面板把原因写出来。
+
+同一张卡上的「成本叠注入」看已在位插件会不会把上下文、Token 或配额叠进同一次会话。口径来自记忆三层、`dsh-squeeze` 的 helper 摘要、`billion-context` 的压缩、`dsh-context` 的前后缀（启发式估算，不是账单；正文不在这份 YAML 里，所以不报 Token 数），以及 modsearch 的 `fetchProvider`。`stacked` 是 `yes`、`no` 或 `possible`。
 
 这张卡不读 `item.status.installed`、`overallAligned`、`diagnoses[].aligned`。那些字段接口不返回。旧的「工作流插件缝合」卡因此没有放回来。
 

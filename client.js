@@ -246,7 +246,7 @@ try {
           globalJson: '', globalDraft: null, globalDirty: false, globalJsonError: null, globalEpoch: 0, gateDraft: {},
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
-          coopDiag: null, coopSnippetId: '', coopSnippet: '',
+          coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null,
         })
 
         // D-39（用户 m02544）：识别规则 fingerprints 是内置只读的，不进可编辑 JSON。
@@ -444,6 +444,41 @@ try {
             coopDiag: result && result.ok === true ? result : s.coopDiag,
             error: result && result.ok === true ? null : ((result && result.message) || '配合状态没读到'),
           }))
+        }, [])
+
+        const previewApply = React.useCallback(async (pluginId) => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-apply-preview', pluginId })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            applyPreview: result && result.ok === true ? result : null,
+            error: result && result.ok === true ? null : ((result && result.message) || '预览没读到'),
+          }))
+        }, [])
+
+        const confirmApply = React.useCallback(async () => {
+          const pluginId = state.applyPreview && state.applyPreview.pluginId
+          if (!pluginId) return
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-apply', pluginId, confirm: true })
+          let coopDiag = null
+          if (result && result.ok === true) {
+            const diag = await callApiRaw('POST', { action: 'stitch-diagnose' })
+            if (diag && diag.ok === true) coopDiag = diag
+          }
+          setState((s) => ({
+            ...s,
+            busy: false,
+            applyPreview: null,
+            coopDiag: coopDiag || s.coopDiag,
+            last: result,
+            error: result && result.ok === true ? null : ((result && result.message) || '没有写入'),
+          }))
+        }, [state.applyPreview])
+
+        const cancelApply = React.useCallback(() => {
+          setState((s) => ({ ...s, applyPreview: null }))
         }, [])
 
         const showSnippet = React.useCallback(async (pluginId) => {
@@ -657,7 +692,7 @@ try {
             h('div', null,
               h('div', { className: 'govx-label' }, '全局说明（本机一份，可调）'),
               h('p', { className: 'govx-hint' },
-                '上面那张「插件配合」才是在管配合。这里改的是所有区看到的说明，不改判定，也不改别的插件的配置。'
+                '上面那张「插件配合」才是在管配合。这里的说明不会去改别的插件。要写入推荐配置，用那张卡里的确认。这里不改判定。'
                 + (ga.display ? (' 文件：' + ga.display) : ''))),
             h('span', { className: 'govx-pill', 'data-on': String(ga.present === true) },
               ga.present === true ? '已保存' : '内置默认')),
@@ -1099,7 +1134,27 @@ try {
                 'data-on': driftCount === 0 ? 'true' : undefined,
               }, '漂移 ' + driftCount)),
           h('p', { className: 'govx-hint' },
-            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount，数的是 hasDrift 为 true 的行。没装上也会让 hasDrift 为 true。配置键按子串在 profile 的 cordis.patch.yml 里找，不比对推荐值。'),
+            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount，只数 cordis.patch.yml 里推荐值和读到的值不一致、或键缺失的行。没装上本身不算漂移。不在这份文件里的键不对它判漂移。'),
+          diagLive && diagLive.profileReadable === false
+            ? h('p', { className: 'govx-hint' }, diagLive.profileNote || '读不到 profile 的 cordis.patch.yml，不能按值判断漂移，也不能写入。')
+            : null,
+          h('div', { className: 'govx-label' }, '成本叠注入'),
+          h('p', { className: 'govx-hint' },
+            '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。'),
+          !diagLive
+            ? null
+            : ((diagLive.costOverlap && Array.isArray(diagLive.costOverlap.findings) && diagLive.costOverlap.findings.length > 0)
+              ? h('div', { className: 'govx-gates' }, diagLive.costOverlap.findings.map((finding) => h('div', { className: 'govx-cap', key: finding.id },
+                h('div', { className: 'govx-cap-head' },
+                  h('span', { className: 'govx-cap-title' }, finding.title || finding.id),
+                  h('span', {
+                    className: 'govx-pill',
+                    'data-warn': String(finding.stacked === 'yes' || finding.stacked === 'possible'),
+                    'data-on': String(finding.stacked === 'no'),
+                  }, finding.stacked === 'yes' ? '会叠上' : (finding.stacked === 'no' ? '未叠上' : '可能叠上'))),
+                h('p', { className: 'govx-hint' }, finding.detail || ''),
+                h('p', { className: 'govx-hint' }, '可以改：' + (finding.change || '')))))
+              : h('p', { className: 'govx-hint' }, '当前在位的插件里，没有读到会叠进会话的上下文或配额。')),
           coopRows.length === 0
             ? null
             : h('div', { className: 'govx-gates' }, coopRows.map((d) => {
@@ -1107,7 +1162,14 @@ try {
               const handoff = d.handoff || {}
               const cost = d.cost || {}
               const axes = Array.isArray(cost.axes) ? cost.axes : []
-              const drifted = Array.isArray(d.configs) ? d.configs.filter((c) => c && c.isConfigured !== true) : []
+              const showVal = (value) => {
+                if (value === null || value === undefined) return '没有这个键'
+                try { return JSON.stringify(value) } catch { return String(value) }
+              }
+              const drifted = Array.isArray(d.configs) ? d.configs.filter((c) => c && c.matches === false) : []
+              const outside = Array.isArray(d.configs) ? d.configs.filter((c) => c && c.valueStatus === 'outside') : []
+              const canApply = Array.isArray(d.configs) && d.configs.some((c) => String(c && c.targetFile || '').includes('cordis.patch.yml'))
+              const preview = state.applyPreview && state.applyPreview.pluginId === d.id ? state.applyPreview : null
               return h('div', { className: 'govx-cap', key: d.id },
                 h('div', { className: 'govx-cap-head' },
                   h('span', { className: 'govx-cap-title' }, d.title || d.id),
@@ -1136,19 +1198,54 @@ try {
                 d.installed !== true && d.installCmd
                   ? h('p', { className: 'govx-hint' }, '安装：', h('code', null, d.installCmd))
                   : null,
-                d.hasDrift === true && drifted.length > 0
+                drifted.length > 0
                   ? h('div', null,
-                    h('p', { className: 'govx-hint' }, '这些键还没出现在 profile 的 cordis.patch.yml 里：'),
+                    h('p', { className: 'govx-hint' }, '推荐值和读到的值不一致：'),
                     drifted.map((c) => h('p', { className: 'govx-hint', key: c.key },
                       h('code', null, c.key),
-                      c.targetFile ? (' → ' + c.targetFile) : '')))
+                      ' 现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended))))
+                  : null,
+                outside.length > 0
+                  ? h('p', { className: 'govx-hint' },
+                    '这些键不在 cordis.patch.yml，面板不对它们判漂移，也不写入：'
+                    + outside.map((c) => c.key).join('、'))
                   : null,
                 h('div', { className: 'govx-row' },
                   h('button', {
                     className: 'govx-btn',
                     disabled: state.busy,
                     onClick: () => showSnippet(d.id),
-                  }, '看推荐片段')),
+                  }, '看推荐片段'),
+                  canApply
+                    ? h('button', {
+                      className: 'govx-btn',
+                      disabled: state.busy,
+                      onClick: () => previewApply(d.id),
+                    }, '准备写入')
+                    : null),
+                preview
+                  ? h('div', { className: 'govx-cap' },
+                    h('p', { className: 'govx-hint' }, preview.message || '下面是将要写入的差异。还没有写入。'),
+                    Array.isArray(preview.changes) && preview.changes.length > 0
+                      ? h('div', null, preview.changes.map((change) => h('p', { className: 'govx-hint', key: change.key },
+                        h('code', null, change.key),
+                        ' ' + showVal(change.before) + ' → ' + showVal(change.after))))
+                      : null,
+                    h('div', { className: 'govx-row' },
+                      preview.writable === true && Array.isArray(preview.changes) && preview.changes.length > 0
+                        ? h('button', {
+                          className: 'govx-btn',
+                          'data-primary': true,
+                          disabled: state.busy,
+                          onClick: confirmApply,
+                        }, '确认写入')
+                        : null,
+                      h('button', {
+                        className: 'govx-btn',
+                        disabled: state.busy,
+                        onClick: cancelApply,
+                      }, '取消')))
+                  : null,
                 state.coopSnippetId === d.id && state.coopSnippet
                   ? h('pre', { className: 'govx-pre' }, state.coopSnippet)
                   : null,

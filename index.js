@@ -32,7 +32,7 @@ import { readGlobalArch, writeGlobalArch, archDisplayPath } from './lib/global-a
 import { fingerprint } from './lib/fingerprint.js'
 import { injectionBoard } from './lib/injections.js'
 import { auditStitchStatus } from './lib/services/stitch-blueprint.js'
-import { diagnosePluginAlignment, generateAlignmentPatchSnippet } from './lib/services/stitch-sync.js'
+import { applyAlignment, diagnosePluginAlignment, generateAlignmentPatchSnippet, previewAlignmentApply } from './lib/services/stitch-sync.js'
 import {
   getPipelineStatus,
   autoReflowFailure,
@@ -506,6 +506,12 @@ export function apply (ctx, config = {}) {
     },
     async stitchSnippet (pluginId) {
       return generateAlignmentPatchSnippet(pluginId)
+    },
+    async stitchApplyPreview (pluginId) {
+      return previewAlignmentApply(pluginId)
+    },
+    async stitchApply (pluginId, confirm) {
+      return applyAlignment(pluginId, confirm)
     },
     async injections () {
       return { ok: true, items: injectionBoard() }
