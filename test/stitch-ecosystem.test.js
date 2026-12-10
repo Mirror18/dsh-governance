@@ -8,9 +8,12 @@ import {
   auditStitchStatus,
 } from '../lib/services/stitch-blueprint.js'
 import {
+  assessCostOverlap,
   diagnosePluginAlignment,
+  applyAlignment,
   generateAlignmentPatchSnippet,
 } from '../lib/services/stitch-sync.js'
+import { parseIdBlocks } from '../lib/services/patch-edit.js'
 import {
   buildDocScaffoldContent,
   scaffoldEntry,
@@ -87,6 +90,142 @@ test('auditStitchStatus: 扫描当前环境生态插件与就绪状态', () => {
   assert.equal(res.items.length, res.summary.total)
 })
 
+test('配合字段：能力、交接、成本口径随诊断返回，成本文案不含数字', () => {
+  const diag = diagnosePluginAlignment()
+  assert.equal(typeof diag.driftCount, 'number')
+  assert.ok(diag.summary)
+  assert.equal(typeof diag.summary.ready, 'number')
+  assert.equal(diag.summary.total, diag.diagnoses.length)
+  assert.equal(diag.driftCount, diag.diagnoses.filter((d) => d.hasDrift).length)
+  const axes = new Set()
+  for (const d of diag.diagnoses) {
+    assert.equal(typeof d.installed, 'boolean')
+    assert.equal(typeof d.hasDrift, 'boolean')
+    assert.equal(typeof d.capability, 'string')
+    assert.ok(d.capability.length > 0)
+    assert.equal(typeof d.handoff.plugin, 'string')
+    assert.equal(typeof d.handoff.gap, 'string')
+    assert.ok(Array.isArray(d.cost.axes) && d.cost.axes.length > 0)
+    for (const axis of d.cost.axes) {
+      assert.ok(['context', 'token', 'quota'].includes(axis), axis)
+      axes.add(axis)
+    }
+    assert.equal(/\d/.test(d.cost.posture + d.cost.sole), false, d.id)
+  }
+  assert.ok(axes.has('context'))
+  assert.ok(axes.has('token'))
+  assert.ok(axes.has('quota'))
+  const audit = auditStitchStatus()
+  assert.equal(audit.items.length, diag.diagnoses.length)
+  assert.equal(audit.items[0].capability, diag.diagnoses[0].capability)
+})
+
+test('diagnose 按嵌套值判断漂移，注释和未装上都不造成假漂移', () => {
+  const sourceText = [
+    '# runtimeMemory.bm25Recall: true',
+    '- id: mnemon',
+    '  storageScope: global',
+    '  runtimeMemory:',
+    '    bm25Recall: true',
+    '    inheritToSubagents: true',
+    '  idleReview:',
+    '    mode: silent',
+    '    trigger: spawn',
+    '  memoryView: default-three-tier',
+    '',
+  ].join('\n')
+  const diag = diagnosePluginAlignment('dsh-mnemon', { sourceText })
+  const byKey = Object.fromEntries(diag.diagnoses[0].configs.map((cfg) => [cfg.key, cfg]))
+  assert.equal(byKey['runtimeMemory.bm25Recall'].matches, true)
+  assert.equal(byKey['runtimeMemory.bm25Recall'].actual, true)
+  assert.equal(byKey.storageScope.matches, false)
+  assert.equal(byKey.storageScope.actual, 'global')
+  assert.equal(byKey.memoryView.matches, true)
+  assert.equal(diag.diagnoses[0].hasDrift, true)
+  const gate = diagnosePluginAlignment('dsh-gate', { sourceText, ledger: { ok: false, missing: true, reason: '没有台账' }, sitePatches: {} })
+  const arch = gate.diagnoses[0].configs.find((cfg) => cfg.key === 'architecture')
+  const token = gate.diagnoses[0].configs.find((cfg) => cfg.key === 'approvalToken')
+  assert.equal(arch.writable, false)
+  assert.match(arch.writeBlock, /不改 AGENTS.md/)
+  assert.equal(token.matches, null)
+  assert.match(token.writeBlock, /这张卡不写人审记录/)
+})
+
+test('看板台账、补丁和前后缀按真实位置核对，面板不写台账和补丁', () => {
+  const sourceText = [
+    '- id: taskboard',
+    '  allowClaimFromLinkedRoots: false',
+    '- id: dsh-context',
+    '  systemPromptPrefix: ""',
+    '  systemPromptSuffix: ""',
+    '',
+  ].join('\n')
+  const ledgerText = JSON.stringify({ settings: { isolation: 'worktree', allowClaimFromLinkedRoots: true } })
+  const sitePatches = {
+    rows: [{ pkg: 'dsh-taskboard@0.10.1', file: 'patches/dsh-taskboard@0.10.1.patch' }],
+    'patches/dsh-taskboard@0.10.1.patch': { present: false, registered: true },
+    'patches/dsh-streamfold@0.7.14.patch': { present: true, registered: true },
+  }
+  const board = diagnosePluginAlignment('dsh-taskboard', { sourceText, ledgerText, sitePatches })
+  const claim = board.diagnoses[0].configs.find((cfg) => cfg.key === 'allowClaimFromLinkedRoots')
+  const isolation = board.diagnoses[0].configs.find((cfg) => cfg.key === 'isolation')
+  const capture = board.diagnoses[0].configs.find((cfg) => cfg.key === 'turnErrorCapture')
+  assert.equal(claim.matches, false)
+  assert.equal(claim.actual, false)
+  assert.equal(claim.writable, true)
+  assert.match(claim.livesAt, /cordis.patch.yml/)
+  assert.equal(isolation.matches, true)
+  assert.equal(isolation.writable, false)
+  assert.match(isolation.writeBlock, /不写/)
+  assert.equal(capture.matches, false)
+  assert.match(capture.writeBlock, /不会生成或覆盖补丁/)
+  const fold = diagnosePluginAlignment('dsh-streamfold', { sourceText, ledgerText, sitePatches })
+  assert.equal(fold.diagnoses[0].patches[0].matches, true)
+  const overlap = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+  ], parseIdBlocks(sourceText))
+  const prefix = overlap.findings.find((item) => item.id === 'dsh-context-prefix')
+  assert.equal(prefix.stacked, 'no')
+  const filled = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+  ], parseIdBlocks('- id: dsh-context\n  systemPromptPrefix: SECRETTEXT\n'))
+  const yes = filled.findings.find((item) => item.id === 'dsh-context-prefix')
+  assert.equal(yes.stacked, 'yes')
+  assert.equal(yes.detail.includes('SECRETTEXT'), false)
+})
+
+test('成本叠注入只写口径，不写数字', () => {
+  const parsed = parseIdBlocks([
+    '- id: compaction-basic',
+    '  auto: true',
+    '- id: command-compact',
+    '  disabled: false',
+    '- id: modsearch',
+    '  fetchProvider: cloud',
+  ].join('\n'))
+  const overlap = assessCostOverlap([
+    { id: 'dsh-context', installed: true, configs: [] },
+    { id: 'dsh-mnemon', installed: true, configs: [{ key: 'memoryView', matches: false }] },
+    { id: 'billion-context', installed: true, configs: [] },
+    { id: 'dsh-planning-with-files', installed: true, configs: [] },
+    { id: 'dsh-squeeze', installed: true, configs: [] },
+    { id: '@liustack/modsearch', installed: true, configs: [] },
+  ], parsed)
+  assert.ok(overlap.findings.length >= 4)
+  const blob = overlap.findings.map((item) => item.detail + item.change).join('\n')
+  assert.equal(/\d/.test(blob), false)
+  assert.equal(overlap.findings.find((item) => item.id === 'billion-context-stack').stacked, 'yes')
+  assert.equal(overlap.findings.find((item) => item.id === 'modsearch-quota').stacked, 'yes')
+  assert.equal(overlap.findings.find((item) => item.id === 'dsh-context-prefix').stacked, 'possible')
+  assert.match(overlap.findings.find((item) => item.id === 'dsh-context-prefix').detail, /dsh-context/)
+})
+
+test('没有 confirm 不写入 profile', () => {
+  const denied = applyAlignment('dsh-mnemon', false)
+  assert.equal(denied.ok, false)
+  assert.match(denied.message, /没有写 profile/)
+})
+
 test('diagnosePluginAlignment: 精确识别插件配置对齐与配置漂移', () => {
   const diagAll = diagnosePluginAlignment()
   assert.equal(diagAll.ok, true)
@@ -151,6 +290,8 @@ test('route: stitch-blueprint / stitch-diagnose / stitch-snippet API 路由', as
     stitchBlueprint: async () => auditStitchStatus(),
     stitchDiagnose: async (pluginId) => diagnosePluginAlignment(pluginId),
     stitchSnippet: async (pluginId) => generateAlignmentPatchSnippet(pluginId),
+    stitchApplyPreview: async () => ({ ok: true, writable: false, changes: [] }),
+    stitchApply: async () => ({ ok: true, wrote: false }),
   }
 
   const route = makeGovernanceRoute(api)
@@ -179,4 +320,8 @@ test('route: stitch-blueprint / stitch-diagnose / stitch-snippet API 路由', as
   const res4 = makeRes()
   await route.handler(makeReq({ body: { action: 'stitch-snippet' } }), res4)
   assert.equal(res4.statusCode, 400)
+
+  const res5 = makeRes()
+  await route.handler(makeReq({ body: { action: 'stitch-apply', pluginId: 'dsh-mnemon' } }), res5)
+  assert.equal(res5.statusCode, 400)
 })

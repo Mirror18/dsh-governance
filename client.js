@@ -1,20 +1,22 @@
-// dsh-governance 设置面板（浏览器侧）：**项目整体架构看板**（2026-12-06 D-37 / D-38 / D-39）。
+// dsh-governance 设置面板（浏览器侧）：侧栏、页标题、设置页签都叫「治理环」。
 // 手写在 dsh 模块加载器格式里；整文件包在 try 里，出错也不会拖垮宿主 web。
 //
-// 用户定调（m01099 / m01214 / m01814 / m01846 / m02023）：
-//  - 记忆体 / Wiki 规则 / CLI / 看板 / 工作流插件是**本机一份、全项目共享**的设施，
-//    面板只做「它在不在位 / 被调成什么样 / 配置由谁写」的只读体检，没有勾选框；
-//  - 「多一层目录」＝全局架构层：把各工作区里重复且不可更改的内容上提到一份可调的配置，
-//    展示「DSH 用哪些工作流搭起来、插件之间怎么联动、本插件缝合了什么、能达到什么效果」；
-//    这套描述不固定：定位、插件联动、验收说明在面板里分段改，JSON 只是高级入口；
-//    插件升级后某条 gap 被填上就改掉或删掉；
+// 这个插件的事情：缝合 DSH 里的各个插件，管它们怎么配合，管人怎么管理这套配合，
+// 并在聚合能力时省成本。全局视图第一张卡是「插件配合」。
+// 同一件事只让一个插件做，不把每个插件的注入都叠进每个会话。
+// 成本只写仓库里已有的省法，不写数字，不新造计费。
+//
+// 约束怎么划（不是插件的目的）：
+//  - 记忆体 / Wiki 规则 / CLI / 看板是本机一份、全项目共享的设施，只读体检，没有勾选框；
+//  - 「全局说明」把各工作区里重复且不可更改的说明上提成一份可调文字；
+//    定位、插件联动、验收说明在面板里分段改，JSON 只是高级入口；
 //  - 「交付动作人审提醒」与宿主 DSH 原生 approval/policy 重复 → 已删除（不再有 toggle）；
 //  - 闸门「验收通过条件」可在页面修改（写进本区 docs.gates.add 的 pass 描述）；
-//  - 项目架构可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
+//  - 文档方法可由程序按 docs/ 目录分级判断（只读 fingerprint 体检：声明 vs 实况，
 //    用通用型目录关键字宽松识别，声明永远优先，不改写 docs.method）；
 //  - 每个项目只定「文档按哪套知识库方法搭」：选预设只影响第一次搭建，跑过会话即锁定，
 //    之后靠派发整理任务到该工作区，由它自己的 agent 去改；
-//  - D-39（m02544）：共有且各区改不了的内容只在「全局架构层」节点显示，工作区视图不显示；
+//  - D-39（m02544）：共有且各区改不了的内容只在「全局配合」节点显示，工作区视图不显示；
 //    识别规则内置只读、人类可读；闸门分「通用（根目录总表，只读）+ 本区自定义（可编辑）」；
 //    全局 AGENTS.md / skills 只读展示，它们的调整会实际影响项目。
 try {
@@ -202,27 +204,6 @@ try {
         return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
       }
 
-      function copyText(text) {
-        let copied = false
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text)
-            copied = true
-          }
-        } catch {}
-        if (!copied) {
-          try {
-            const ta = document.createElement('textarea')
-            ta.value = text
-            document.body.appendChild(ta)
-            ta.select()
-            copied = document.execCommand('copy')
-            ta.remove()
-          } catch {}
-        }
-        return copied
-      }
-
       function PluginsField(props) {
         const [text, setText] = React.useState(props.initial || '')
         return h('input', {
@@ -244,6 +225,7 @@ try {
           globalJson: '', globalDraft: null, globalDirty: false, globalJsonError: null, globalEpoch: 0, gateDraft: {},
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
+          coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null, installPreview: null,
         })
 
         // D-39（用户 m02544）：识别规则 fingerprints 是内置只读的，不进可编辑 JSON。
@@ -269,6 +251,7 @@ try {
               globalEpoch: (s.globalEpoch || 0) + 1,
               gateDraft: {},
               newGate: { name: '', script: '', pass: '' },
+              coopDiag: null,
             }))
           } catch (error) {
             setState((s) => ({ ...s, phase: 'error', status: null, info: null, error: error.message, busy: false }))
@@ -277,7 +260,7 @@ try {
 
         React.useEffect(() => { load() }, [load])
 
-        // 选节点：GLOBAL_NODE 是「全局架构层」，其余是工作区标题。
+        // 选节点：GLOBAL_NODE 是「全局配合」，其余是工作区标题。
         const select = React.useCallback((node) => {
           if (node !== GLOBAL_NODE) {
             try { window.localStorage.setItem(WS_STORE_KEY, node) } catch {}
@@ -296,6 +279,7 @@ try {
                 globalEpoch: (s.globalEpoch || 0) + 1,
                 gateDraft: {},
                 newGate: { name: '', script: '', pass: '' },
+                coopDiag: null,
               }
             }),
             (error) => setState((s) => ({ ...s, busy: false, error: error.message })),
@@ -341,15 +325,22 @@ try {
             action: 'gate', gate: 'gate', args: [gate], workspaceId: state.selected,
           })
           setState((s) => ({ ...s, busy: false, last: payload }))
-        }, [state.selected])
+          await load(state.selected)
+          setState((s) => ({ ...s, last: payload }))
+        }, [state.selected, load])
 
-        const copyApprove = React.useCallback((item) => {
-          const cmd = 'dsh-gate approve ' + item.gate
-          const copied = copyText(cmd)
-          setState((s) => ({ ...s, last: { ok: true, message: copied ? ('已复制：' + cmd) : ('请手动执行：' + cmd) } }))
-        }, [])
+        const approveGate = React.useCallback(async (name) => {
+          if (!state.selected || !name) return
+          setState((s) => ({ ...s, busy: true, last: null, error: null }))
+          const result = await callApiRaw('POST', {
+            action: 'gate-approve', workspaceId: state.selected, gate: name, confirm: true,
+          })
+          setState((s) => ({ ...s, busy: false, last: result }))
+          await load(state.selected)
+          setState((s) => ({ ...s, last: result }))
+        }, [state.selected, load])
 
-        // ------------------------------------------------ 全局架构层：分段文字是主入口，JSON 只是高级入口
+        // ------------------------------------------------ 全局说明：分段文字是主入口，JSON 只是高级入口
         const patchDraft = React.useCallback((fn) => {
           setState((s) => {
             const base = s.globalDraft && typeof s.globalDraft === 'object' ? s.globalDraft : {}
@@ -430,6 +421,101 @@ try {
 
         // D-39：本区自定义闸门新增。只有「自定义」那一栏能写；通用闸门（与根目录总表一致）
         // 只读，不经过这个入口。
+        const refreshCoop = React.useCallback(async () => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-diagnose' })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            coopDiag: result && result.ok === true ? result : s.coopDiag,
+            error: result && result.ok === true ? null : ((result && result.message) || '配合状态没读到'),
+          }))
+        }, [])
+
+        const previewApply = React.useCallback(async (pluginId) => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-apply-preview', pluginId })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            applyPreview: result && result.ok === true ? result : null,
+            error: result && result.ok === true ? null : ((result && result.message) || '预览没读到'),
+          }))
+        }, [])
+
+        const confirmApply = React.useCallback(async () => {
+          const pluginId = state.applyPreview && state.applyPreview.pluginId
+          if (!pluginId) return
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-apply', pluginId, confirm: true })
+          let coopDiag = null
+          if (result && result.ok === true) {
+            const diag = await callApiRaw('POST', { action: 'stitch-diagnose' })
+            if (diag && diag.ok === true) coopDiag = diag
+          }
+          setState((s) => ({
+            ...s,
+            busy: false,
+            applyPreview: null,
+            coopDiag: coopDiag || s.coopDiag,
+            last: result,
+            error: result && result.ok === true ? null : ((result && result.message) || '没有写入'),
+          }))
+        }, [state.applyPreview])
+
+        const cancelApply = React.useCallback(() => {
+          setState((s) => ({ ...s, applyPreview: null }))
+        }, [])
+
+        const previewInstall = React.useCallback(async (pluginIds) => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-install-preview', pluginIds })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            installPreview: result && result.ok === true ? result : null,
+            error: result && result.ok === true ? null : ((result && result.message) || '安装预览没读到'),
+          }))
+        }, [])
+
+        const confirmInstall = React.useCallback(async () => {
+          const items = state.installPreview && Array.isArray(state.installPreview.items) ? state.installPreview.items : []
+          const pluginIds = items.filter((item) => item && item.installable === true).map((item) => item.id)
+          if (pluginIds.length === 0) return
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-install', pluginIds, confirm: true })
+          let coopDiag = null
+          if (result && result.diagnose && result.diagnose.ok === true) coopDiag = result.diagnose
+          else {
+            const diag = await callApiRaw('POST', { action: 'stitch-diagnose' })
+            if (diag && diag.ok === true) coopDiag = diag
+          }
+          setState((s) => ({
+            ...s,
+            busy: false,
+            installPreview: null,
+            coopDiag: coopDiag || s.coopDiag,
+            last: result,
+            error: result && result.ok === true ? null : ((result && result.message) || '没有装上'),
+          }))
+        }, [state.installPreview])
+
+        const cancelInstall = React.useCallback(() => {
+          setState((s) => ({ ...s, installPreview: null }))
+        }, [])
+
+        const showSnippet = React.useCallback(async (pluginId) => {
+          setState((s) => ({ ...s, busy: true, error: null }))
+          const result = await callApiRaw('POST', { action: 'stitch-snippet', pluginId })
+          setState((s) => ({
+            ...s,
+            busy: false,
+            coopSnippetId: pluginId,
+            coopSnippet: result && result.ok === true ? (result.snippet || '') : '',
+            error: result && result.ok === true ? null : ((result && result.message) || '片段没读到'),
+          }))
+        }, [])
+
         const addCustomGate = React.useCallback(async () => {
           const g = state.newGate
           if (!g.name || !g.script) return
@@ -447,7 +533,7 @@ try {
 
         if (state.phase === 'loading') {
           return h('div', { className: 'govx-page' },
-            h('p', { className: 'govx-hint' }, '正在读取项目整体架构…'))
+            h('p', { className: 'govx-hint' }, '正在读取治理环…'))
         }
         if (state.phase === 'error') {
           return h('div', { className: 'govx-page' },
@@ -491,13 +577,13 @@ try {
           className: 'govx-ws', 'data-active': String(isGlobal),
           onClick: () => select(GLOBAL_NODE),
         },
-        h('span', { className: 'govx-ws-name' }, '全局架构层（本机一份）'),
+        h('span', { className: 'govx-ws-name' }, '全局配合（本机一份）'),
         h('span', { className: 'govx-ws-meta' },
           h('span', { className: 'govx-dot', 'data-ok': true }),
           h('span', null, '本机一份 · 可调')))
 
         const wsColumn = h('aside', { className: 'govx-wslist' },
-          h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '架构节点'),
+          h('div', { className: 'govx-label', style: { padding: '2px 9px 6px' } }, '配合与工作区'),
           globalNode,
           h('div', { className: 'govx-label', style: { padding: '8px 9px 6px' } },
             '工作区（' + workspaces.length + '）'),
@@ -598,7 +684,7 @@ try {
               h('code', null, c.file),
               ' — ' + c.role + '（' + c.by + '）'))))
 
-        // ------------------------------------------- 全局架构层：定位 / 联动 / 验收说明可编辑，JSON 是高级入口
+        // ------------------------------------------- 全局说明：定位 / 联动 / 验收说明可编辑，JSON 是高级入口
         const draft = state.globalDraft && typeof state.globalDraft === 'object' ? state.globalDraft : {}
         const draftCoop = Array.isArray(draft.cooperation) ? draft.cooperation : coop
         const draftPasses = draft.gatePasses && typeof draft.gatePasses === 'object' && !Array.isArray(draft.gatePasses)
@@ -627,13 +713,14 @@ try {
         const globalCard = h('section', { className: 'govx-card', 'data-accent': isGlobal },
           h('div', { className: 'govx-row' },
             h('div', null,
-              h('div', { className: 'govx-label' }, '全局架构层（本机一份，可调）'),
+              h('div', { className: 'govx-label' }, '全局说明（本机一份，可调）'),
               h('p', { className: 'govx-hint' },
-                '改的是所有区看到的说明，不改判定。' + (ga.display ? (' 文件：' + ga.display) : ''))),
+                '上面那张「插件配合」才是在管配合。这里的说明不会去改别的插件。要写入推荐配置，用那张卡里的确认。这里不改判定。'
+                + (ga.display ? (' 文件：' + ga.display) : ''))),
             h('span', { className: 'govx-pill', 'data-on': String(ga.present === true) },
               ga.present === true ? '已保存' : '内置默认')),
           h('div', { className: 'govx-label' }, '定位'),
-          textField('本插件在缝什么', draftStitch, (value) => patchDraft((d) => ({ ...d, stitch: value })), false),
+          textField('这个插件做什么', draftStitch, (value) => patchDraft((d) => ({ ...d, stitch: value })), false),
           textField('给所有区看的一句说明', draftNote, (value) => patchDraft((d) => ({ ...d, note: value })), true),
           h('div', { className: 'govx-row' },
             h('div', { className: 'govx-label' }, '插件联动（' + draftCoop.length + '）'),
@@ -732,7 +819,7 @@ try {
             h('button', {
               className: 'govx-btn', 'data-primary': true,
               disabled: state.busy || !state.globalDirty || !!state.globalJsonError, onClick: saveGlobal,
-            }, state.busy ? '保存中…' : '保存全局架构'),
+            }, state.busy ? '保存中…' : '保存全局说明'),
             state.globalDirty ? h('span', { className: 'govx-pill', 'data-warn': true }, '未保存') : null))
 
         // ------------------------------------------- 识别规则（内置只读，人类可读）
@@ -852,7 +939,7 @@ try {
         if (isGlobal) {
           archCard = h('section', { className: 'govx-card' },
             h('p', { className: 'govx-hint' },
-              '当前看的是全局架构层（左侧第一个节点）。选一个工作区，就能看到它的首次搭建 / 锁定状态、闸门与目录指纹。'))
+              '当前看的是全局配合（左侧第一个节点）。选一个工作区，就能看到它的首次搭建 / 锁定状态、闸门与目录指纹。'))
         } else if (!chosen || chosen.present === false) {
           archCard = h('section', { className: 'govx-card' },
             h('p', { className: 'govx-hint' },
@@ -927,7 +1014,15 @@ try {
                 editable ? '本区自定义' : '通用'),
               h('span', { className: 'govx-pill', 'data-on': String(gate.ok === true) },
                 gate.ok === true ? '脚本/声明齐全' : '有欠账'),
+              h('span', {
+                className: 'govx-pill',
+                'data-warn': p ? 'true' : undefined,
+                'data-on': !p && approved[gate.name] ? 'true' : undefined,
+              }, p ? '待审' : (approved[gate.name] ? '已批准' : '无脚本哈希')),
               h('span', { className: 'govx-gate-hash' }, p ? p.hash : (approved[gate.name] || '—'))),
+            p
+              ? h('p', { className: 'govx-hint' }, '待审：' + gate.name + '，当前脚本哈希 ' + p.hash + '。点「确认批准」才写入本区 agent/gate-approvals.json。')
+              : null,
             h('p', { className: 'govx-hint' }, '脚本：' + (gate.script || '—') + (gate.detail && !gate.ok ? '（' + gate.detail + '）' : '')),
             h('label', { className: 'govx-hint' }, '验收通过条件' + (editable ? '（可编辑）' : '（只读）')),
             editable
@@ -949,7 +1044,13 @@ try {
                 className: 'govx-btn', disabled: state.busy,
                 onClick: () => runGate(gate.name),
               }, state.busy ? '运行中…' : '运行闸门'),
-              h('button', { className: 'govx-btn', onClick: () => copyApprove({ gate: gate.name }) }, '复制 approve 命令')))
+              p
+                ? h('button', {
+                  className: 'govx-btn', 'data-primary': true,
+                  disabled: state.busy || isGlobal,
+                  onClick: () => approveGate(gate.name),
+                }, '确认批准')
+                : null))
         }
 
         const gateCard = h('section', { className: 'govx-card' },
@@ -1008,14 +1109,30 @@ try {
               gates.filter((g) => !effectiveGates.some((e) => e.name === g)).length > 0
                 ? h('div', { className: 'govx-cap' },
                   h('span', { className: 'govx-cap-title' }, '清单外（VERIFY.md 有、生效清单无，仍可手动跑）'),
-                  h('div', { className: 'govx-gates' }, gates.filter((g) => !effectiveGates.some((e) => e.name === g)).map((g) =>
-                    h('div', { className: 'govx-row', key: 'extra-' + g },
-                      h('code', { className: 'govx-gate-name' }, g),
-                      h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门')))))
+                  h('div', { className: 'govx-gates' }, gates.filter((g) => !effectiveGates.some((e) => e.name === g)).map((g) => {
+                    const extraPending = pending.find((x) => x.gate === g)
+                    return h('div', { className: 'govx-gate', key: 'extra-' + g },
+                      h('div', { className: 'govx-row' },
+                        h('code', { className: 'govx-gate-name' }, g),
+                        extraPending
+                          ? h('span', { className: 'govx-pill', 'data-warn': 'true' }, '待审')
+                          : (approved[g] ? h('span', { className: 'govx-pill', 'data-on': 'true' }, '已批准') : null),
+                        h('span', { className: 'govx-gate-hash' }, extraPending ? extraPending.hash : (approved[g] || '—')),
+                        h('button', { className: 'govx-btn', disabled: state.busy, onClick: () => runGate(g) }, '运行闸门'),
+                        extraPending
+                          ? h('button', {
+                            className: 'govx-btn', 'data-primary': true,
+                            disabled: state.busy || isGlobal, onClick: () => approveGate(g),
+                          }, '确认批准')
+                          : null),
+                      extraPending
+                        ? h('p', { className: 'govx-hint' }, '待审：' + g + '，当前脚本哈希 ' + extraPending.hash + '。点「确认批准」才写入。')
+                        : null)
+                  })))
                 : null),
           pending.length > 0
             ? h('p', { className: 'govx-hint' },
-              '待审 ' + pending.length + ' 个：批准要由你在终端执行 dsh-gate approve <名称>，agent 不得自己批准。')
+              '待审 ' + pending.length + ' 个。每一行写出闸门名和当前脚本的 16 位哈希。点「确认批准」才写入。打开面板不会写入。')
             : null)
 
         // ------------------------------------------- 上次动作结果
@@ -1034,11 +1151,212 @@ try {
         // 第二套 toggle 会造成「面板显示关、宿主仍弹窗」的判断分叉（0.11.0 删除）。
         // D-39（m02544）：视图分离。
         //  - 共享且各区改不了的（共享设施 / 工作流插件 / 全局架构 / 识别规则 / 全局注入）
-        //    只在「全局架构层」节点显示；
+        //    只在「全局配合」节点显示；
         //  - 工作区视图只显示本区的东西：状态栏、首次搭建/锁定与派发、目录指纹、闸门。
-        //    记忆热身、跨区信封、生态体检不在面板上画；对应 POST action 仍由 lib/route.js 挂着。
+        //    记忆热身、跨区信封不在面板上画；对应 POST action 仍由 lib/route.js 挂着。
+        // 配合管理面读 stitch-diagnose：installed、dataReady、hasDrift、driftCount、summary.ready。
+        const diagLive = state.coopDiag && state.coopDiag.ok === true
+          ? state.coopDiag
+          : (info.stitchDiagnose && info.stitchDiagnose.ok === true ? info.stitchDiagnose : null)
+        const summary = diagLive && diagLive.summary ? diagLive.summary : null
+        const readyCount = summary && typeof summary.ready === 'number' ? summary.ready : null
+        const driftCount = diagLive && typeof diagLive.driftCount === 'number' ? diagLive.driftCount : null
+        const coopRows = diagLive && Array.isArray(diagLive.diagnoses) ? diagLive.diagnoses : []
+        const coopCard = h('section', { className: 'govx-card', 'data-accent': true },
+          h('div', { className: 'govx-row' },
+            h('div', null,
+              h('div', { className: 'govx-label' }, '插件配合'),
+              h('p', { className: 'govx-hint' },
+                '主线入口。每一行是一个被缝进来的插件：在不在位、配置有没有漂移、贡献哪条能力、交给谁、缺口是什么、这条能力怎么省成本。')),
+            h('div', { className: 'govx-row' },
+              h('button', {
+                className: 'govx-btn', 'data-primary': true,
+                disabled: state.busy, onClick: refreshCoop,
+              }, state.busy ? '读取中…' : '刷新配合'),
+              coopRows.some((row) => row.installed !== true && String(row.installCmd || '').indexOf('dsh plugin --profile web add ') === 0)
+                ? h('button', {
+                  className: 'govx-btn',
+                  disabled: state.busy,
+                  onClick: () => previewInstall(coopRows.filter((row) => row.installed !== true && String(row.installCmd || '').indexOf('dsh plugin --profile web add ') === 0).map((row) => row.id)),
+                }, '准备补齐缺失')
+                : null)),
+          h('p', { className: 'govx-hint' },
+            '聚合能力时，同一件事只让一个插件做，不把每个插件的注入都叠进每个会话。成本挂在这一行上，只写已有的省法，不写数字。'),
+          readyCount === null
+            ? h('p', { className: 'govx-hint' }, '配合状态还没读到。点「刷新配合」。')
+            : h('div', { className: 'govx-status-row' },
+              h('span', {
+                className: 'govx-pill',
+                'data-on': String(summary.ready === summary.total),
+              }, '就绪 ' + summary.ready + '/' + summary.total),
+              h('span', {
+                className: 'govx-pill',
+                'data-warn': driftCount > 0 ? 'true' : undefined,
+                'data-on': driftCount === 0 ? 'true' : undefined,
+              }, '漂移 ' + driftCount)),
+          h('p', { className: 'govx-hint' },
+            '就绪 = summary.ready，要求 installed 且 dataReady。漂移 = driftCount。cordis.patch.yml 里的键按嵌套值比。看板台账、补丁是否登记、CLI 是否在探测路径上，能读到就比，比不上就写在这一行。人审哈希不对某一区做比对。没装上本身不算漂移。'),
+          diagLive && diagLive.profileReadable === false
+            ? h('p', { className: 'govx-hint' }, diagLive.profileNote || '读不到 profile 的 cordis.patch.yml，不能按值判断漂移，也不能写入。')
+            : null,
+          h('div', { className: 'govx-label' }, '成本叠注入'),
+          h('p', { className: 'govx-hint' },
+            '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。'),
+          !diagLive
+            ? null
+            : ((diagLive.costOverlap && Array.isArray(diagLive.costOverlap.findings) && diagLive.costOverlap.findings.length > 0)
+              ? h('div', { className: 'govx-gates' }, diagLive.costOverlap.findings.map((finding) => h('div', { className: 'govx-cap', key: finding.id },
+                h('div', { className: 'govx-cap-head' },
+                  h('span', { className: 'govx-cap-title' }, finding.title || finding.id),
+                  h('span', {
+                    className: 'govx-pill',
+                    'data-warn': String(finding.stacked === 'yes' || finding.stacked === 'possible'),
+                    'data-on': String(finding.stacked === 'no'),
+                  }, finding.stacked === 'yes' ? '会叠上' : (finding.stacked === 'no' ? '未叠上' : '可能叠上'))),
+                h('p', { className: 'govx-hint' }, finding.detail || ''),
+                h('p', { className: 'govx-hint' }, '可以改：' + (finding.change || '')))))
+              : h('p', { className: 'govx-hint' }, '当前在位的插件里，没有读到会叠进会话的上下文或配额。')),
+          state.installPreview
+            ? h('div', { className: 'govx-cap' },
+              h('p', { className: 'govx-hint' }, state.installPreview.message || '确认后才会安装。这次还没有装。'),
+              Array.isArray(state.installPreview.items)
+                ? state.installPreview.items.map((item) => h('p', { className: 'govx-hint', key: item.id },
+                  (item.title || item.id) + '：' + (item.command || ''),
+                  item.installable === true ? '。将安装。' : '。' + (item.message || '不安装。')))
+                : null,
+              state.installPreview.costOverlap && Array.isArray(state.installPreview.costOverlap.findings)
+                ? state.installPreview.costOverlap.findings.filter((finding) => finding.stacked !== 'no').map((finding) => h('p', { className: 'govx-hint', key: 'cost-' + finding.id },
+                  (finding.stacked === 'yes' ? '会叠上' : '可能叠上') + '：' + (finding.title || '') + '。' + (finding.change || '')))
+                : null,
+              h('div', { className: 'govx-row' },
+                Array.isArray(state.installPreview.items) && state.installPreview.items.some((item) => item.installable === true)
+                  ? h('button', {
+                    className: 'govx-btn',
+                    'data-primary': true,
+                    disabled: state.busy,
+                    onClick: confirmInstall,
+                  }, '确认安装')
+                  : null,
+                h('button', {
+                  className: 'govx-btn',
+                  disabled: state.busy,
+                  onClick: cancelInstall,
+                }, '取消')))
+            : null,
+          coopRows.length === 0
+            ? null
+            : h('div', { className: 'govx-gates' }, coopRows.map((d) => {
+              const axisName = { context: '上下文', token: 'Token', quota: '配额' }
+              const handoff = d.handoff || {}
+              const cost = d.cost || {}
+              const axes = Array.isArray(cost.axes) ? cost.axes : []
+              const showVal = (value) => {
+                if (value === null || value === undefined) return '没有这个键'
+                try { return JSON.stringify(value) } catch { return String(value) }
+              }
+              const canApply = Array.isArray(d.configs) && d.configs.some((c) => c && c.writable === true)
+              const preview = state.applyPreview && state.applyPreview.pluginId === d.id ? state.applyPreview : null
+              return h('div', { className: 'govx-cap', key: d.id },
+                h('div', { className: 'govx-cap-head' },
+                  h('span', { className: 'govx-cap-title' }, d.title || d.id),
+                  h('span', {
+                    className: 'govx-pill',
+                    'data-on': String(d.installed === true && d.dataReady === true),
+                    'data-bad': String(d.installed !== true),
+                    'data-warn': String(d.installed === true && d.dataReady !== true),
+                  }, d.installed === true ? (d.dataReady === true ? '在位' : '已装，数据未就绪') : '不在位'),
+                  h('span', {
+                    className: 'govx-pill',
+                    'data-warn': String(d.hasDrift === true),
+                    'data-on': String(d.hasDrift !== true),
+                  }, d.hasDrift === true ? '有漂移' : '无漂移')),
+                d.detail ? h('p', { className: 'govx-hint' }, d.detail) : null,
+                h('dl', { className: 'govx-kv' },
+                  h('dt', null, '能力'),
+                  h('dd', null, d.capability || d.role || '—'),
+                  h('dt', null, '交接'),
+                  h('dd', null, (handoff.plugin || '—') + (handoff.gap ? '。缺口：' + handoff.gap : '')),
+                  h('dt', null, '成本'),
+                  h('dd', null,
+                    (axes.map((a) => axisName[a] || a).join(' / ') || '—')
+                    + (cost.posture ? '。' + cost.posture : '')
+                    + (cost.sole ? ' 独占：' + cost.sole : ''))),
+                d.installed !== true && d.installCmd
+                  ? h('p', { className: 'govx-hint' },
+                    '将安装：', h('code', null, d.installCmd),
+                    String(d.installCmd).indexOf('dsh plugin --profile web add ') === 0
+                      ? '。确认后才执行。'
+                      : '。随插件的安装程序会把 dsh-gate 链到探测路径。不执行 npm install -g。已有文件不覆盖。')
+                  : null,
+                Array.isArray(d.configs) && d.configs.length > 0
+                  ? h('div', null, d.configs.map((c) => h('p', { className: 'govx-hint', key: c.key },
+                    h('code', null, c.key),
+                    ' 在 ' + (c.livesAt || c.targetFile || '—'),
+                    c.matches === true ? '。与推荐一致。' : '',
+                    c.matches === false ? '。现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended) + '。' : '',
+                    c.matches == null ? '。' + (c.note || '不能比对。') : '',
+                    c.writable === true ? '' : (c.writeBlock ? ' 不写入：' + c.writeBlock : ''))))
+                  : null,
+                Array.isArray(d.patches) && d.patches.length > 0
+                  ? h('div', null, d.patches.map((p) => h('p', { className: 'govx-hint', key: p.id },
+                    h('code', null, p.file),
+                    ' 在 ' + (p.livesAt || p.file),
+                    p.matches === true ? '。已登记。' : '。还没同时满足「文件在、且已登记」。',
+                    ' 不写入：' + (p.writeBlock || '面板不生成补丁。'))))
+                  : null,
+                h('div', { className: 'govx-row' },
+                  h('button', {
+                    className: 'govx-btn',
+                    disabled: state.busy,
+                    onClick: () => showSnippet(d.id),
+                  }, '看推荐片段'),
+                  canApply
+                    ? h('button', {
+                      className: 'govx-btn',
+                      disabled: state.busy,
+                      onClick: () => previewApply(d.id),
+                    }, '准备写入')
+                    : null,
+                  d.installed !== true
+                    ? h('button', {
+                      className: 'govx-btn',
+                      disabled: state.busy,
+                      onClick: () => previewInstall([d.id]),
+                    }, '准备安装')
+                    : null),
+                preview
+                  ? h('div', { className: 'govx-cap' },
+                    h('p', { className: 'govx-hint' }, preview.message || '下面是将要写入的差异。还没有写入。'),
+                    Array.isArray(preview.changes) && preview.changes.length > 0
+                      ? h('div', null, preview.changes.map((change) => h('p', { className: 'govx-hint', key: change.key },
+                        h('code', null, change.key),
+                        ' ' + showVal(change.before) + ' → ' + showVal(change.after))))
+                      : null,
+                    h('div', { className: 'govx-row' },
+                      preview.writable === true && Array.isArray(preview.changes) && preview.changes.length > 0
+                        ? h('button', {
+                          className: 'govx-btn',
+                          'data-primary': true,
+                          disabled: state.busy,
+                          onClick: confirmApply,
+                        }, '确认写入')
+                        : null,
+                      h('button', {
+                        className: 'govx-btn',
+                        disabled: state.busy,
+                        onClick: cancelApply,
+                      }, '取消')))
+                  : null,
+                state.coopSnippetId === d.id && state.coopSnippet
+                  ? h('pre', { className: 'govx-pre' }, state.coopSnippet)
+                  : null,
+                state.coopSnippetId === d.id
+                  ? h('p', { className: 'govx-hint' }, '片段只展示，不写入 profile。')
+                  : null)
+            })))
         const globalView = h('div', { className: 'govx-gates' },
-          globalCard,       // 联动配合 / 缝合 / 可编辑 JSON
+          coopCard,         // 主线：插件配合 + 成本口径
+          globalCard,       // 说明文字：定位 / 联动 / 验收，JSON 在高级入口
           rulesCard,        // 识别规则（内置只读，人类可读）
           injectionsCard,   // AGENTS.md / skills（只读）
           sharedCard,       // 共享设施（只读）
@@ -1050,7 +1368,7 @@ try {
                 h('div', { className: 'govx-label' }, '判定分层'),
                 h('p', { className: 'govx-hint' },
                   '判定层 CLI 在自己的进程里跑脚本，插件只 spawn 与弹 ask，agent 在 bash 里调用。'
-                  + '本插件不重复实现记忆体 / Wiki / 看板，只把它们缝成一条不跑偏的工作流。')),
+                  + '跑闸仍只由 dsh-gate 做，不在宿主进程里再跑一遍。')),
               h('span', { className: 'govx-pill' }, 'CLI: ' + (gateInfo.cli || '—')))))
 
         const sig = (chosen && chosen.signals) || {}
@@ -1077,7 +1395,7 @@ try {
               h('span', { className: 'govx-pill', 'data-bad': redCount > 0 ? 'true' : undefined, 'data-on': redCount > 0 ? undefined : 'true' },
                 redCount > 0 ? ('红灯 ' + redCount) : '无红灯')),
             h('p', { className: 'govx-hint' },
-              '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是还没在终端 approve 的闸门。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
+              '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是人审记录里的哈希还没对上当前脚本。点闸门行上的「确认批准」才写入。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
           : null
 
         const workspaceView = h('div', { className: 'govx-gates' },
@@ -1090,15 +1408,15 @@ try {
         return h('div', { className: 'govx-page' },
           h('header', { className: 'govx-header' },
             h('div', null,
-              h('h2', { className: 'govx-h2' }, '项目整体架构'),
+              h('h2', { className: 'govx-h2' }, '治理环'),
               h('p', { className: 'govx-sub' },
                 isGlobal
-                  ? '本机一份可调的说明：插件怎么联动、缝合了什么、验收怎么写。'
+                  ? '缝合各插件，管它们怎么配合，并在聚合能力时省成本。共享设施本机一份、锁定区不在这里改文件，是约束怎么划。'
                   : '本区只定文档方法。未锁定可首次搭建，锁定后只派发整理任务。'),
               h('details', { className: 'govx-details' },
                 h('summary', null, '共享设施为什么不在各区里改'),
                 h('p', { className: 'govx-hint' },
-                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局架构层」。'))),
+                  '记忆体、Wiki 规则、验证 CLI、看板全项目一份，各区改不了。它们在左侧「全局配合」。'))),
             h('span', { className: 'govx-pill', 'data-on': 'true' },
               '版本 ' + (status.version || '?') + ' · 人审归宿主')),
 
@@ -1118,7 +1436,7 @@ try {
             { name: 'main', key: PANEL_KEY }, Panel,
           )))
           disposers.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '项目架构' },
+            { name: 'sidebar.panellist', id: PANEL_KEY, order: PANEL_ORDER, label: () => '治理环' },
             SidebarIcon,
           )))
           disposers.push(ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register(

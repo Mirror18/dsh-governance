@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Workflow Scheme",
-    "description": "Declares which workflow a workspace follows in a file, verifies it per workspace, and asks before finalizing when the declaration is not met.",
+    "title": "Governance ring",
+    "description": "Stitches DSH plugins together, manages how they hand off, and keeps aggregated capabilities from stacking cost into every session.",
     "detail": "README.md"
   }
 }

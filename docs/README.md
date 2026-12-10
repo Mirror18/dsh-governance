@@ -1,6 +1,6 @@
 # dsh-governance 插件开发知识库
 
-本目录是 `dsh-governance`（DeepSeek Harness 整体架构看板与工作流方案管理插件）的技术与开发知识库，遵循 Diátaxis 四象限架构组织。
+本目录是 `dsh-governance` 的技术与开发知识库，遵循 Diátaxis 四象限架构组织。这个插件缝合 DSH 里的各个插件，管它们怎么配合，并在聚合能力时省成本。共享设施本机一份只读、每个项目只定文档方法，是约束怎么划。
 
 ---
 

@@ -3,7 +3,7 @@
   "version": "0.12.0",
   "private": false,
   "type": "module",
-  "description": "项目整体架构看板：共享设施（记忆体/Wiki/CLI/看板/插件联动）全局只读，每个项目只声明文档按哪套知识库方法搭；首次搭建选预设、跑过会话即锁定，之后派发整理任务。验证闭环走独立 dsh-gate CLI，插件只 spawn 与弹 ask，不重复实现判定。",
+  "description": "缝合 DSH 里的各个插件：管它们怎么配合，管人怎么管理这套配合，并在聚合能力时省成本。同一件事只让一个插件做。共享设施本机一份只读、锁定工作区不在面板里改文件，是约束怎么划。验证仍交给 dsh-gate，插件只 spawn 与弹 ask。",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Mirror18/dsh-governance.git"
@@ -28,6 +28,7 @@
     "index.js",
     "client.js",
     "lib",
+    "bin",
     "locale",
     "icon.svg",
     "README.md",

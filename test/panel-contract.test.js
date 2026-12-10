@@ -1,7 +1,7 @@
 /**
  * 面板契约：client.js 是宿主里的浏览器包，单测跑不了 React。
- * 这里锁住展示层收拢之后的界面：工作区只留方案、指纹、闸门；
- * 全局视图不再用缝合卡占第一位。后端 action 仍挂在路由上。
+ * 这里锁住展示层：工作区只留状态栏、架构、指纹、闸门；
+ * 全局视图第一张是插件配合，读诊断接口的真实字段。后端 action 仍挂在路由上。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -60,16 +60,70 @@ test('面板：派发整理任务固定在锁定卡，指纹卡不放按钮', ()
   assert.match(lockedSrc, /presetPicker,\s*\n\s*dispatchBtn/)
 })
 
-test('面板：全局视图不以缝合卡开头，插件实况在只读卡', () => {
+test('面板：全局视图以插件配合开头，状态字段和接口一致，成本在同一张卡', () => {
   const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
   assert.equal(gview.includes('stitchCard'), false)
+  assert.equal(gview.includes('costCard'), false)
+  assert.match(gview, /coopCard/)
   assert.match(gview, /globalCard/)
+  assert.ok(gview.indexOf('coopCard') < gview.indexOf('globalCard'))
   assert.ok(gview.indexOf('globalCard') < gview.indexOf('pluginCard'))
+  const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
+  assert.match(card, /插件配合/)
+  assert.match(card, /summary\.ready/)
+  assert.match(card, /driftCount/)
+  assert.match(card, /hasDrift/)
+  assert.match(card, /installed/)
+  assert.match(card, /能力/)
+  assert.match(card, /交接/)
+  assert.match(card, /成本/)
+  assert.match(card, /上下文/)
+  assert.match(card, /Token/)
+  assert.match(card, /配额/)
+  assert.match(card, /刷新配合/)
+  assert.match(card, /看推荐片段/)
+  assert.match(card, /不写入 profile/)
+  assert.match(card, /准备写入/)
+  assert.match(card, /确认写入/)
+  assert.match(card, /准备安装/)
+  assert.match(card, /确认安装/)
+  assert.match(card, /准备补齐缺失/)
+  assert.match(card, /不执行 npm install -g/)
+  assert.match(card, /不覆盖/)
+  assert.match(card, /成本叠注入/)
+  assert.equal(card.includes('overallAligned'), false)
+  assert.equal(card.includes('status.installed'), false)
   assert.match(client, /工作流相关插件（进程级共享，只读）/)
+  assert.match(client, /这个插件做什么/)
   assert.match(client, /高级：自由 JSON/)
   for (const gone of ['工作流插件缝合', '一键生态体检', '查看推荐配置补丁', '未检测到', '存在待调优项']) {
     assert.equal(client.includes(gone), false, gone)
   }
+})
+
+test('面板入口叫治理环，第一张卡仍是插件配合', () => {
+  assert.equal((client.match(/label: \(\) => '治理环'/g) || []).length, 2)
+  assert.match(client, /govx-h2' \}, '治理环'/)
+  assert.match(client, /正在读取治理环/)
+  assert.match(client, /配合与工作区/)
+  assert.match(client, /全局配合（本机一份）/)
+  assert.match(client, /全局说明（本机一份，可调）/)
+  assert.match(client, /保存全局说明/)
+  assert.match(client, /插件配合/)
+  assert.equal(client.includes('插件缝合'), false)
+  for (const gone of ['项目架构', '项目整体架构', '架构节点', '全局架构层', '保存全局架构']) {
+    assert.equal(client.includes(gone), false, gone)
+  }
+})
+
+test('面板：闸门行用确认批准写人审，不再复制终端命令', () => {
+  assert.match(client, /确认批准/)
+  assert.match(client, /action: 'gate-approve'/)
+  assert.match(client, /confirm: true/)
+  assert.match(client, /当前脚本哈希/)
+  assert.equal(client.includes('复制 approve'), false)
+  assert.equal(client.includes('终端执行 dsh-gate approve'), false)
+  assert.equal(client.includes('dsh-gate approve'), false)
 })
 
 test('面板：自定义闸门的保存和新增仍不看锁定', () => {
@@ -94,6 +148,10 @@ test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 ac
     'cross-task-prepare',
     'stitch-diagnose',
     'stitch-snippet',
+    'stitch-apply-preview',
+    'stitch-apply',
+    'stitch-install-preview',
+    'stitch-install',
     'full-stitch-config',
     'auto-reflow',
     'match-task',
