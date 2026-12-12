@@ -35,15 +35,16 @@ test('H2: npm/yarn/pnpm 全局安装的参数顺序变化仍召回', () => {
   ]) assert.equal(isHighRiskCommand('bash', { command }), true, `应召回：${command}`)
 })
 
-test('H4: shell 重定向/sed/cp/mv 改 cordis.patch.yml 视为自授权关开关 → ask', () => {
+test('H4: shell 重定向/sed/cp/mv 改 cordis.patch.yml 仍识别（ask 放行给宿主）', () => {
   for (const command of [
     'echo "askEnabled: false" > ~/.dsh/profiles/web/cordis.patch.yml',
     'sed -i "s/true/false/" ~/.dsh/profiles/web/cordis.patch.yml',
     'cp x ~/.dsh/profiles/web/cordis.patch.yml',
     'mv x cordis.patch.yml',
   ]) assert.equal(shellWritesGlobalConfig('bash', { command }), true, `应识别：${command}`)
+  // 2026-12-12：识别保留供面板/审计；evaluateAsk 不再发 ask，交给宿主审批。
   const d = evaluateAsk({ toolName: 'bash', args: { command: 'echo false > cordis.patch.yml' }, ...ASK_ON })
-  assert.equal(d?.kind, 'ask')
+  assert.equal(d, undefined)
 })
 
 test('H4 不误伤: 只读/提及 cordis.patch.yml 不触发 shell 写判定', () => {

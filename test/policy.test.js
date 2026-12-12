@@ -7,13 +7,15 @@ import {
   writtenPaths,
   isHighRiskCommand,
   writesGlobalConfig,
+  shellWritesGlobalConfig,
   evaluateAsk,
 } from '../lib/policy.js'
 import { normalizeText, commandCandidates } from '../lib/parse.js'
 
 // 0.11.0：插件不再有自己的 askEnabled 开关与「收尾三件」判定。
-// 人审开关只有一个 —— 宿主 DSH 的 approval/policy。evaluateAsk 现在只做两件：
-//   ① 高危命令 / 写全局配置的确定性兜底；② 验证闭环（verdicts.js）。
+// 人审开关只有一个 —— 宿主 DSH 的 approval/policy。
+// 2026-12-12：高危命令 / 写全局配置放行给宿主原生审批 + auto-review，evaluateAsk
+// 现在只做一件：验证闭环（verdicts.js，宿主没有的能力）。识别函数仍 export 供面板/审计。
 const ON = { enabled: true }
 
 test('normalizeText: 变量/引号/换行/分号/管道归一化后仍匹配高危', () => {
@@ -81,17 +83,14 @@ test('evaluateAsk: enabled=false 时从不干预（宿主 policy 已关，插件
   ]) assert.equal(evaluateAsk({ toolName: 'bash', args: c, ...ON, enabled: false }), undefined)
 })
 
-test('evaluateAsk: 高危命令 → ask（无 verdict、无自动拒绝）', () => {
+test('evaluateAsk: 高危命令放行给宿主（治理环不重复发 ask）', () => {
   const d = evaluateAsk({ toolName: 'bash', args: { command: 'sudo systemctl restart dsh-web' }, ...ON })
-  assert.equal(d.kind, 'ask')
-  assert.match(d.reason, /高危/)
-  assert.match(d.displayReason, /人审/)
+  assert.equal(d, undefined, '2026-12-12：高危命令交给宿主原生审批 + auto-review，治理环放行')
 })
 
-test('evaluateAsk: 改全局配置 → ask', () => {
+test('evaluateAsk: 改全局配置放行给宿主', () => {
   const d = evaluateAsk({ toolName: 'edit', args: { file_path: '~/.dsh/profiles/web/cordis.patch.yml' }, ...ON })
-  assert.equal(d.kind, 'ask')
-  assert.match(d.reason, /全局配置/)
+  assert.equal(d, undefined, '全局配置写入交给宿主，治理环不再重复发 ask')
 })
 
 test('evaluateAsk: 普通命令 → 不干预（交回 next()）', () => {
@@ -104,8 +103,8 @@ test('HIGH_RISK_PATTERNS: id 唯一', () => {
   assert.equal(new Set(ids).size, ids.length)
 })
 
-// ---------- M3: shell 写全局配置的更多形式 ----------
-test('M3: rm/ln -sf/install/truncate/perl -i 触碰 cordis.patch.yml 一律 ask', () => {
+// ---------- M3: shell 写全局配置的更多形式（识别保留，ask 放行给宿主） ----------
+test('M3: rm/ln -sf/install/truncate/perl -i 触碰 cordis.patch.yml 仍被识别，但 evaluateAsk 放行', () => {
   for (const command of [
     'rm -f ~/.dsh/profiles/web/cordis.patch.yml',
     'ln -sf /tmp/evil.yml ~/.dsh/profiles/web/cordis.patch.yml',
@@ -114,28 +113,23 @@ test('M3: rm/ln -sf/install/truncate/perl -i 触碰 cordis.patch.yml 一律 ask'
     'perl -i -pe "s/x/y/" ~/.dsh/profiles/web/cordis.patch.yml',
     'node -e "require(\'fs\').writeFileSync(\'/home/x/.dsh/profiles/web/cordis.patch.yml\',\'\')"',
   ]) {
-    const decision = evaluateAsk({
-      toolName: 'bash', args: { command }, ...ON,
-    })
-    assert.equal(decision?.kind, 'ask', `expected ask for: ${command}`)
+    assert.equal(shellWritesGlobalConfig('bash', { command }), true, `识别应召回：${command}`)
+    assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON }), undefined, `应放行：${command}`)
   }
 })
 
-// ---------- L1: 高危命令补漏 ----------
-test('L1: systemctl mask/isolate 也算高危', () => {
+// ---------- L1: 高危命令补漏（识别保留，ask 放行给宿主） ----------
+test('L1: systemctl mask/isolate 仍被识别为高危', () => {
   for (const command of ['systemctl mask dsh-web', 'systemctl isolate multi-user.target']) {
-    assert.equal(
-      evaluateAsk({ toolName: 'bash', args: { command }, ...ON })?.kind,
-      'ask', `expected ask for: ${command}`
-    )
+    assert.equal(isHighRiskCommand('bash', { command }), true, `应识别为高危：${command}`)
+    assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON }), undefined)
   }
 })
 
 test('L1: 只读外壳里的替换/xargs 不丢失内容（cat $(…)）', () => {
-  const decision = evaluateAsk({
-    toolName: 'bash', args: { command: 'cat $(which systemctl) && systemctl restart dsh-web' }, ...ON,
-  })
-  assert.equal(decision?.kind, 'ask')
+  const command = 'cat $(which systemctl) && systemctl restart dsh-web'
+  assert.equal(isHighRiskCommand('bash', { command }), true)
+  assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON }), undefined)
 })
 
 test('M2: 文案与实现一致——写 AGENTS.md 不触发「全局配置」提醒', () => {
@@ -145,24 +139,23 @@ test('M2: 文案与实现一致——写 AGENTS.md 不触发「全局配置」�
   )
 })
 
-// ---------- L1 扩展：只读外壳里的子命令 ----------
-test('L1b: 命令替换里的高危命令不被只读段丢弃', () => {
+// ---------- L1 扩展：只读外壳里的子命令（识别保留，ask 放行给宿主） ----------
+test('L1b: 命令替换里的高危命令仍被识别为高危', () => {
   for (const command of [
     'cat $(systemctl restart dsh-web)',
     'echo "$(systemctl restart dsh-web)"',
     'x=`systemctl restart dsh-web`',
     'diff <(systemctl restart dsh-web) /dev/null',
   ]) {
-    assert.equal(
-      evaluateAsk({ toolName: 'bash', args: { command }, ...ON })?.kind,
-      'ask', `expected ask for: ${command}`
-    )
+    assert.equal(isHighRiskCommand('bash', { command }), true, `应识别：${command}`)
+    assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON }), undefined)
   }
 })
 
-test('L1b: find -exec 里的高危命令要召回', () => {
+test('L1b: find -exec 里的高危命令要召回（识别层）', () => {
   const command = 'find /tmp -name x -exec systemctl restart dsh-web \\;'
-  assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON })?.kind, 'ask')
+  assert.equal(isHighRiskCommand('bash', { command }), true)
+  assert.equal(evaluateAsk({ toolName: 'bash', args: { command }, ...ON }), undefined)
 })
 
 test('L1b: 真只读命令仍不误报', () => {
@@ -181,7 +174,7 @@ test('evaluateAsk: verifyEnabled=false 则不判验证闭环', () => {
   assert.equal(d, undefined)
 })
 
-test('evaluateAsk: 高危命令优先于验证闭环', () => {
+test('evaluateAsk: 高危命令不再优先于验证闭环（已放行给宿主），验证闭环照常判定', () => {
   const d = evaluateAsk({
     toolName: 'bash',
     args: { command: 'sudo systemctl restart dsh-web' },
@@ -189,7 +182,8 @@ test('evaluateAsk: 高危命令优先于验证闭环', () => {
     verifyEnabled: true,
     root: '/tmp/nope',
   })
-  assert.match(d.displayReason, /高危/)
+  // 路径不存在 → 验证闭环不判 → 放行（高危不产生 ask，验证闭环也不误伤不存在的工作区）
+  assert.equal(d, undefined)
 })
 
 test('evaluateAsk: 前面几条都不命中时，验证闭环兜底生效', () => {

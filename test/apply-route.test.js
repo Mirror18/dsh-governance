@@ -96,13 +96,14 @@ test('apply: 旧的 `set` 动作已删除——面板不能翻转人审开关', 
   }
 })
 
-test('apply: 高危命令恒定弹 ask（开关归宿主），普通命令透传', async () => {
+test('apply: 高危命令放行给宿主（不再弹 ask），普通命令透传', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gov-apply-'))
   try {
     resetHostState()
     const ctx = makeCtx()
     const dispose = apply(ctx, {})
-    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).kind, 'ask')
+    // 2026-12-12：高危命令交给宿主原生审批 + auto-review，治理环钩子直接透传。
+    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).marker, 'next')
     assert.equal((await ctx.state.pre[0](exec('bash', { command: 'ls' }), next)).marker, 'next')
     dispose()
   } finally {
@@ -117,7 +118,7 @@ test('apply: 路由注册失败不影响 ask 钩子', async () => {
   ctx.webServer.register = () => { throw new Error('duplicate route') }
   const dispose = apply(ctx, {})
   assert.equal(ctx.state.pre.length, 1)
-  assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).kind, 'ask')
+  assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).marker, 'next')
   assert.ok(ctx.state.warnings.some((w) => /路由注册失败/.test(w)))
   dispose()
 })
@@ -133,7 +134,7 @@ test('H4: 热重载「新 apply 先于旧 dispose」仍保留唯一钩子（不 
   try {
     assert.equal(ctx.state.pre.length, 1, 'must keep exactly one hook')
     const decision = await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)
-    assert.equal(decision.kind, 'ask')
+    assert.equal(decision.marker, 'next', '高危命令放行给宿主；钩子仍唯一存在')
   } finally {
     disposeAfter()
     resetHostState()
@@ -179,7 +180,7 @@ test('webServer 缺失时 ask 钩子仍工作', async () => {
   try {
     assert.equal(ctx.state.pre.length, 1)
     assert.ok(ctx.state.warnings.some((w) => /webServer/.test(w)))
-    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).kind, 'ask')
+    assert.equal((await ctx.state.pre[0](exec('bash', { command: 'systemctl restart x' }), next)).marker, 'next')
   } finally {
     dispose()
     resetHostState()

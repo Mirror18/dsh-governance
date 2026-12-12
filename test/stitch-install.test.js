@@ -26,6 +26,11 @@ test('dsh-gate 安装后探测仍不在位，就不算装上', async () => {
     installGate: () => ({ installed: false, message: '已有目标，不覆盖' }),
     audit: () => ({ items: [{ id: 'dsh-gate', installed: false, detail: '没有' }] }),
     diagnoses: [],
+    // 隔离安装路径：否则 preview 会探测真实 ~/bin/dsh-gate（本机已存在），
+    // 判 installable:false → applyStitchInstall 早退 → 结果项没有 installed 字段。
+    home: '/tmp/dsh-install-test-home-missing',
+    env: {},
+    root: new URL('..', import.meta.url).pathname,
   })
   assert.equal(applied.ok, false)
   assert.equal(applied.results[0].installed, false)

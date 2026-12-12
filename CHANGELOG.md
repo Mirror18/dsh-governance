@@ -1,3 +1,11 @@
+## 高危命令放行给宿主（2026-12-12，版本号仍是 0.12.0）
+
+行为变更：`evaluateAsk` 命中「高危命令 / 写全局配置」不再返回 `ask`，改为放行（交回 `next()`）。理由：宿主 DSH 原生审批（`approval/policy` + `dsh-user-approval` 的 `tools/pre-execute` ask）+ auto-review 已覆盖这类命令；治理环重复发 ask 在 `policy=never`（danger-full-access 预设捆绑）下直接变 `rejected`，宿主自带 auto-review 根本跑不到，形成「有自动审批却自动拒绝、无放行路径」。现在命令交给宿主正常处理，治理环不再造第二套拦截。
+
+识别函数（`isHighRiskCommand` / `writesGlobalConfig` / `shellWritesGlobalConfig` / `HIGH_RISK_PATTERNS` 等）全部保留 export，但仅作测试锚点（验证「识别到了仍放行」）；当前面板/审计均未 import，不是运行时判定，不再在 `evaluateAsk` 里产生 ask。
+
+未变：验证闭环（`lib/verdicts.js`：交付前无 VERIFY.md / 无近期合格 verdict → ask）是宿主没有的能力，原样保留——这是治理环唯一仍会 ask 的情形。测试同步改写（policy / apply / apply-route / hardening），隔离 HOME 下 `node --test test/*.test.js` 350 pass / 0 fail / 2 skip；plan-gate 与 plugin-manifest PASS；`git diff --check` 干净。源码改动未重启生效，最后那一下重启由人在侧栏终端亲自执行。
+
 ## 人审推荐值与锁定区自定义闸门（2026-12-10，版本号仍是 0.12.0）
 
 `dsh-gate` 蓝图里 `approvalToken` 的推荐值改成和现行人审记录一样：`{ "<gate>": { "hash": "<16位哈希>", "approvedAt": "<ISO时间>" } }`，落在各工作区的 `agent/gate-approvals.json`。不再推荐环境变量 `DSH_GATE_APPROVED`。「看推荐片段」按这个对象打出 JSON。插件配合这一行的 `matches` 仍是空，不拿它跟某一个工作区的哈希比，也不从这张卡写入。

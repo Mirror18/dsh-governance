@@ -1,9 +1,12 @@
 /**
  * dsh-governance — 项目整体架构看板 + 结构强制层（0.11.0）。
  *
- * `tools/pre-execute` 返回 `ask`（升级人审）：①高危命令/写全局配置的确定性兜底；
- * ②验证闭环（lib/verdicts.js：交付前无 VERIFY.md 或无近期合格 verdict 时 ask）。
- * 明确不做：自动拒绝、导向注入、审计投影。
+ * `tools/pre-execute` 返回 `ask`（升级人审）：仅验证闭环一种情形
+ * （lib/verdicts.js：交付前无 VERIFY.md 或无近期合格 verdict 时 ask）——这是宿主
+ * 没有的能力。高危命令/写全局配置不再在本插件发 ask（2026-12-12 决策）：宿主原生
+ * 审批 + auto-review 已覆盖，重复发 ask 在 approval/policy=never 下会直接变 denied，
+ * 反而挡掉宿主自动审批；这类命令一律 next() 交回宿主。明确不做：自动拒绝、导向注入、
+ * 审计投影。
  *
  * 人审开关只有宿主 `approval/policy=ask|never` 一个（0.11.0 起）：删掉了插件自己
  * 的 askEnabled 持久化开关与面板 toggle，以及死代码「收尾三件」。evaluateAsk 的

@@ -23,8 +23,8 @@ const exec = (name, args) => ({ name, arguments: args })
 const next = async () => ({ kind: 'allow', marker: 'next' })
 
 // 0.11.0：插件不再有自己的 askEnabled 开关。宿主 DSH 的 approval/policy 是唯一
-// 人审开关（policy=never 时宿主把 ask 降级成 deny）。插件恒定做判定：
-//   ① 高危命令 / 写全局配置的确定性兜底；② 验证闭环（verdicts.js）。
+// 人审开关。2026-12-12：高危命令 / 写全局配置放行给宿主原生审批 + auto-review，
+// 插件只做一件宿主没有的事：验证闭环（verdicts.js）。
 
 test('apply: 普通命令一律 next() 透传', async () => {
   resetHostState()
@@ -42,12 +42,13 @@ test('apply: 普通命令一律 next() 透传', async () => {
   dispose()
 })
 
-test('apply: 高危/改全局配置弹 ask（放行与否由宿主 approval/policy 决定）', async () => {
+test('apply: 高危/改全局配置放行给宿主（治理环不弹 ask）', async () => {
   resetHostState()
   const ctx = makeCtx()
   const dispose = apply(ctx, {})
-  assert.equal(await ctx.state.pre[0](exec('bash', { command: 'sudo systemctl restart dsh-web' }), next).then((d) => d.kind), 'ask')
-  assert.equal((await ctx.state.pre[0](exec('edit', { file_path: '~/.dsh/profiles/web/cordis.patch.yml' }), next)).kind, 'ask')
+  // 2026-12-12：交给宿主原生审批 + auto-review；治理环钩子不再重复拦截。
+  assert.equal((await ctx.state.pre[0](exec('bash', { command: 'sudo systemctl restart dsh-web' }), next)).marker, 'next')
+  assert.equal((await ctx.state.pre[0](exec('edit', { file_path: '~/.dsh/profiles/web/cordis.patch.yml' }), next)).marker, 'next')
   const out = await ctx.state.pre[0](exec('bash', { command: 'ls' }), next)
   assert.equal(out.marker, 'next')
   dispose()
