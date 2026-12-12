@@ -31,6 +31,7 @@ import { approveDeclaredGate } from './lib/gate-approve.mjs'
 import { DOC_METHODS, DEFAULT_GATES, checkDocs, checkShared, readPresets, readProjectScheme, resolveScheme, writeProjectScheme } from './lib/scheme.mjs'
 import { architectureState, scaffoldEntry, validateNewWorkspacePath } from './lib/architecture.js'
 import { pluginBoard } from './lib/plugins.js'
+import { buildCapabilityMap } from './lib/capability-map.js'
 import { buildReorgTask, canApplyArchitecture, canDispatch } from './lib/arch-board.js'
 import { readGlobalArch, writeGlobalArch, archDisplayPath } from './lib/global-arch.js'
 import { fingerprint } from './lib/fingerprint.js'
@@ -56,7 +57,7 @@ import {
 
 export const name = 'dsh-governance'
 
-const VERSION = '0.12.0'
+const VERSION = '0.13.0'
 
 /**
  * 面板数据源：本区闸门清单 + 待审 hash + 已批准记录。
@@ -723,6 +724,18 @@ export function apply (ctx, config = {}) {
         })(),
         memoryStatus: base ? getWorkspaceMemoryStatus(base) : null,
       }
+    },
+
+    /**
+     * 能力地图（附属能力，只读）：三问盘点——① DSH 内置底座 ② 插件六域 ③ 最终需要与按项目类型预设。
+     * 复用已读好的数据源快照，不写盘、不 spawn、不读凭证，也不引入按区开关（宿主是进程级）。
+     */
+    async capabilityInfo () {
+      return buildCapabilityMap({
+        plugins: pluginBoard(),
+        presets: readPresets(),
+        shared: checkShared(),
+      })
     },
 
     /**

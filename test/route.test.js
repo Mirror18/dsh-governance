@@ -374,3 +374,28 @@ test('scheme-set 写盘失败 → 400 且带原因', async () => {
   assert.equal(res.statusCode, 400)
   assert.match(res.json().message, /未知能力键/)
 })
+
+test('capability-map 只读动作：无写动作、不收路径、ok=true 返回 200', async () => {
+  const { api, state } = makeApi(true)
+  let called = 0
+  api.capabilityInfo = async () => { called++; return { ok: true, builtin: [], plugins: {}, needed: {} } }
+  const route = makeGovernanceRoute(api)
+  const res = makeRes()
+  await route.handler(makeReq({ method: 'POST', headers: BASE, body: { action: 'capability-map', root: '/etc', path: '/etc/passwd', workspaceId: 'w' } }), res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(called, 1)
+  assert.equal(state.writes, 0)
+  assert.equal(res.json().ok, true)
+})
+
+test('capability-map 未实现能力 → 503，不假装成功；ok=false → 409', async () => {
+  const { api } = makeApi()
+  const route = makeGovernanceRoute(api)
+  let res = makeRes()
+  await route.handler(makeReq({ method: 'POST', headers: BASE, body: { action: 'capability-map' } }), res)
+  assert.equal(res.statusCode, 503)
+  api.capabilityInfo = async () => ({ ok: false, message: 'no data' })
+  res = makeRes()
+  await route.handler(makeReq({ method: 'POST', headers: BASE, body: { action: 'capability-map' } }), res)
+  assert.equal(res.statusCode, 409)
+})

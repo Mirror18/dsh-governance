@@ -128,6 +128,28 @@ test('面板：打开就看见三条业务，配合卡里再分成这三段', ()
   assert.match(narrow, /\.govx-marks \{ grid-template-columns: 1fr 1fr; \}/)
 })
 
+test('面板：能力地图是全局视图的只读附属卡，三问齐全、不按区、不写入', () => {
+  assert.match(index, /buildCapabilityMap/)
+  assert.match(index, /async capabilityInfo/)
+  assert.match(route, /action === 'capability-map'/)
+  assert.match(client, /action: 'capability-map'/)
+  assert.match(client, /capabilityCard/)
+  assert.match(client, /能力地图：三问盘点/)
+  for (const q of ['① DSH 已内置', '② 插件可提供', '③ 最终需要']) {
+    assert.match(client, new RegExp(q))
+  }
+  const card = client.slice(client.indexOf('const capabilityCard'), client.indexOf('const globalView'))
+  // 只读：卡内没有写动作、没有 workflow.json 写入、没有按区开关
+  assert.equal(card.includes('action:'), false)
+  assert.equal(card.includes('workspaceId'), false)
+  assert.equal(card.includes('disabled:'), false)
+  assert.match(card, /不写任何文件/)
+  assert.match(card, /不按区开关插件/)
+  // 全局视图里排在插件配合之后
+  const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
+  assert.ok(gview.indexOf('coopCard') < gview.indexOf('capabilityCard'))
+})
+
 test('面板入口叫治理环，第一张卡仍是插件配合', () => {
   assert.equal((client.match(/label: \(\) => '治理环'/g) || []).length, 2)
   assert.match(client, /govx-h2' \}, '治理环'/)

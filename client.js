@@ -257,6 +257,7 @@ try {
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
           coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null, installPreview: null,
+          capability: null, capabilityError: null,
         })
 
         // D-39（用户 m02544）：识别规则 fingerprints 是内置只读的，不进可编辑 JSON。
@@ -268,11 +269,16 @@ try {
           try {
             const status = await callApi('GET')
             const info = await callApi('POST', { action: 'arch', workspaceId: which || workspaceId || undefined })
+            // 能力地图是只读附属能力、全机一份：和 arch 一起取，取不到只让它自己显示错误，不拖垮主面板。
+            let capability = null
+            let capabilityError = null
+            try { capability = await callApi('POST', { action: 'capability-map' }) } catch (e) { capabilityError = e.message }
             const list = Array.isArray(info.workspaces) ? info.workspaces : []
             const chosen = which || workspaceId || (list[0] && list[0].title) || ''
             const draft = editableArchObject(info.globalArch || {})
             setState((s) => ({
               ...s, phase: 'ready', status, info, busy: false, last: null,
+              capability, capabilityError,
               selected: s.selected || chosen,
               preset: s.preset || (Array.isArray(info.presets) && info.presets[0] ? info.presets[0].name : ''),
               globalJson: JSON.stringify(draft, null, 2),
@@ -1426,8 +1432,59 @@ try {
                   ? h('p', { className: 'govx-hint' }, '片段只展示，不写入 profile。')
                   : null)
             })))
+        // 能力地图（附属能力，只读）：三问——① DSH 内置 ② 插件六域 ③ 最终需要与预设选型。
+        // 数据来自 capability-map 接口；取不到只在卡内显示一行提示，不影响主面板。
+        const cap = state.capability && state.capability.ok === true ? state.capability : null
+        const capDomainRow = (d) => h('details', { className: 'govx-details', key: d.id },
+          h('summary', null,
+            d.label + '（' + (d.installed || []).length + ' 装在位）'),
+          h('p', { className: 'govx-hint' }, d.focus || ''),
+          (d.installed || []).length > 0
+            ? h('ul', { className: 'govx-steps' }, (d.installed || []).map((r, i) =>
+              h('li', { key: i },
+                (r.name || '?') + (r.version ? ' (' + r.version + ')' : '')
+                + (r.adjust && r.adjust !== '原样' ? ' · ' + r.adjust : '')
+                + (r.disabled ? ' · 已停用' : ''))))
+            : h('p', { className: 'govx-hint' }, '本域暂无在位的流程插件（静态目录见下）。'))
+        const capabilityCard = h('section', { className: 'govx-card' },
+          h('div', { className: 'govx-label' }, '能力地图：三问盘点'),
+          h('p', { className: 'govx-hint' },
+            '只读盘点，回答三个问题：DSH 已有哪些能力、插件能提供哪些能力、最终需要哪些能力。'
+            + '不写任何文件，也不按区开关插件（宿主是进程级）。'),
+          !cap
+            ? h('p', { className: 'govx-err' },
+              '能力地图读取失败：' + (state.capabilityError || '接口未返回') + '。主面板其余部分不受影响。')
+            : h('div', null,
+              h('p', { className: 'govx-kicker' }, '① DSH 已内置（底座，不用装）'),
+              h('div', { className: 'govx-lanes' }, (cap.builtin || []).map((g) =>
+                h('div', { className: 'govx-lead-item', key: g.id },
+                  h('p', { className: 'govx-kicker' }, g.label),
+                  h('p', { className: 'govx-hint' }, (g.modules || []).join('、')),
+                  h('p', { className: 'govx-hint' }, g.role)))),
+              h('p', { className: 'govx-kicker' }, '② 插件可提供（六域 · 实时在位的 + 静态目录）'),
+              h('p', { className: 'govx-hint' },
+                '进程级加载，共 ' + (cap.plugins.total || 0) + ' 个插件；' + (cap.plugins.perWorkspaceWhy || '')),
+              h('div', { className: 'govx-lanes' }, (cap.plugins.domains || []).map(capDomainRow)),
+              h('p', { className: 'govx-kicker' }, '③ 最终需要（决策 + 按项目类型的预设）'),
+              h('p', { className: 'govx-hint' },
+                (cap.needed.decisions || []).map((d) => d.id + ' ' + d.topic + '=' + d.choice).join('；')),
+              h('div', { className: 'govx-lanes' }, (cap.needed.presets || []).map((p) =>
+                h('div', { className: 'govx-lead-item', key: p.name },
+                  h('p', { className: 'govx-kicker' }, p.label || p.name),
+                  h('p', { className: 'govx-hint' }, p.projectType || '—'),
+                  h('p', { className: 'govx-hint' }, (p.method || '—') + (p.entry ? ' · ' + p.entry : ''))))),
+              h('p', { className: 'govx-hint' }, cap.needed.conclusion || ''),
+              Array.isArray(cap.shared) && cap.shared.length > 0
+                ? h('div', null,
+                  h('p', { className: 'govx-kicker' }, '共享设施（进程级，各区共用）'),
+                  h('p', { className: 'govx-hint' }, cap.shared.map((s) =>
+                    s.label + (s.ok === true ? '（就绪）' : '（欠账：' + (s.detail || '未就绪') + '）')).join('；')))
+                : null,
+              h('p', { className: 'govx-hint' }, '盘点底稿：' + cap.source)))
+
         const globalView = h('div', { className: 'govx-gates' },
           coopCard,         // 主线：插件配合 + 成本口径
+          capabilityCard,   // 附属能力：三问能力地图（只读）
           h('p', { className: 'govx-kicker' }, '写下给各区看的说明'),
           globalCard,       // 说明文字：定位 / 联动 / 验收，JSON 在高级入口
           h('p', { className: 'govx-kicker' }, '约束怎么划'),

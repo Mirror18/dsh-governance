@@ -1,3 +1,18 @@
+## 能力地图：三问盘点的只读视图（2026-12-12，版本 0.13.0）
+
+新增附属能力「能力地图」，在治理环全局视图里回答三个问题：① DSH 已内置哪些能力（底座六组静态盘点）② 插件能提供哪些能力（六大工作流域：实时在位的按 role 归组 + 29 个已装插件静态目录）③ 最终需要哪些能力（用户 2026-12-12 决策快照 + 6 套按项目类型预设的选型）。新增 `lib/capability-map.js`（纯函数，只读合成，不读盘不 spawn）、`index.js` 的 `capabilityInfo()` API、`lib/route.js` 的只读 `capability-map` 动作、`client.js` 的只读卡片。
+
+硬边界：纯只读，不写任何文件、不按区开关插件（宿主是进程级）、不接受路径或区 id、不引入第三方依赖。取数失败只在卡内显示错误，不拖垮主面板。静态盘点来源写进 `source` 字段（work-flow 的三问盘点参考文档），不冒充程序探测。
+
+版本升 0.13.0。无上下文安全评审（只读代码、不给设计意图）结论：**无授权绕过、无身份降级、无副作用**（纯函数 + 继承三道守卫 + 不收路径/区 id）。报出 3 个「判断分叉」均已按「先写失败测试再修」闭环：
+- F1（中）：原 `gap=0`「无需新装插件」是冻结快照，与实时「插件配合」卡的漂移/待装提示分叉——改为「盘点快照（2026-12-12）」措辞，明示「实时在位/缺口以插件配合卡为准」，不冒充实时。
+- F2（低）：`perWorkspace=false` 原为硬编码，改为跟随 `input.plugins.perWorkspace` 权威值；注入的 `shared` 原被丢弃，改为如实暴露到 `shared` 字段（含 ok/detail）并在面板「共享设施」行展示，`checkShared()` 不再白跑。
+- F3（低）：`检索` 角色的插件原被归到 B1「记忆与知识」，B5「检索与工具」永远空——改 `检索` 归 B5、B1 只留 `记忆体`，与 `lib/plugins.js` 的 `WORKFLOW_PLUGINS.role` 权威口径一致。
+
+顺带闭合治理欠账：两条历史 `docs-index-sync` FAIL verdict（12-08/12-09，三篇文档缺两处索引，12-12 已转绿但无回流锚点）与 verdict-reflow 自指循环（自身 FAIL verdict 被自己扫描）各写一条「症状/原因/修正」锚点到 `agent/记忆回流.md`，verdict-reflow 已转绿。根治自指（FAIL verdict 不写进被扫描目录/文件名带 startedAt）列为另案，本次不动闸门判据。
+
+`npm test` 全绿 366 pass / 0 fail（capability-map 11 例含 4 条回归锚点、route 2 例、panel-contract 1 例）；apply-route 两处版本断言随升版改 0.13.0。plan-gate、plugin-manifest、docs-index-sync、verdict-reflow 交付前重跑。dsh-dev 重装重启按插件开发规范执行。
+
 ## 高危命令放行给宿主（2026-12-12，版本号仍是 0.12.0）
 
 行为变更：`evaluateAsk` 命中「高危命令 / 写全局配置」不再返回 `ask`，改为放行（交回 `next()`）。理由：宿主 DSH 原生审批（`approval/policy` + `dsh-user-approval` 的 `tools/pre-execute` ask）+ auto-review 已覆盖这类命令；治理环重复发 ask 在 `policy=never`（danger-full-access 预设捆绑）下直接变 `rejected`，宿主自带 auto-review 根本跑不到，形成「有自动审批却自动拒绝、无放行路径」。现在命令交给宿主正常处理，治理环不再造第二套拦截。
