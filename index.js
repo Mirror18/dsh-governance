@@ -32,7 +32,7 @@ import { DOC_METHODS, DEFAULT_GATES, checkDocs, checkShared, readPresets, readPr
 import { architectureState, scaffoldEntry, validateNewWorkspacePath } from './lib/architecture.js'
 import { pluginBoard } from './lib/plugins.js'
 import { buildCapabilityMap } from './lib/capability-map.js'
-import { buildReorgTask, canApplyArchitecture, canDispatch } from './lib/arch-board.js'
+import { buildReorgTask, canApplyArchitecture, canDispatch, resolveTaskboardWorkspace } from './lib/arch-board.js'
 import { readGlobalArch, writeGlobalArch, archDisplayPath } from './lib/global-arch.js'
 import { fingerprint } from './lib/fingerprint.js'
 import { injectionBoard } from './lib/injections.js'
@@ -811,10 +811,15 @@ export function apply (ctx, config = {}) {
       if (!preset || preset.error) return { ok: false, message: '未知预设：' + String(presetName) }
       const method = preset.docs && preset.docs.method ? preset.docs.method : 'freeform'
       const real = resolveScheme(base, { presets })
-      const rec = listWorkspaceRecords().find((w) => w.id === workspaceId)
+      // 面板传来的 workspaceId 可能是工作区标题（见 resolveWorkspaceRoot 注释），
+      // 但 taskboard 的 POST /tasks 只认规范 UUID。按「已解析出的根路径」反查台账，
+      // 拿到规范 id 再派发；拿不到就 fail-closed，别把标题原样塞给 taskboard 导致 404。
+      // 优先按路径命中（重名标题也安全），退化按 id/title 精确匹配。
+      const rec = resolveTaskboardWorkspace(workspaceId, base, listWorkspaceRecords())
+      if (!rec || !rec.id) return { ok: false, message: '台账里找不到该工作区的规范 id，无法派发：' + String(workspaceId) }
       const body = buildReorgTask({
-        workspaceId,
-        workspaceTitle: rec ? rec.title : '',
+        workspaceId: rec.id,
+        workspaceTitle: rec.title,
         presetName,
         presetLabel: preset.label || presetName,
         method,

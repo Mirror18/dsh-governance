@@ -70,6 +70,9 @@ try {
 .govx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .govx-label { font-weight: 600; font-size: 14px; }
 .govx-hint { color: var(--dsw-alias-label-tertiary, #9aa3b2); font-size: 12px; margin: 0; }
+.govx-nav { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; padding: 7px 10px; border-radius: 6px; background: var(--dsw-alias-bg-layer-3, #22242f); box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-nav-label { flex: none; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--dsw-alias-state-business-primary, #4a7dff); border: 1px solid currentColor; }
+.govx-nav-text { flex: 1; min-width: 180px; color: var(--dsw-alias-label-secondary, #b9c0cd); font-size: 12px; line-height: 1.5; }
 .govx-btn { appearance: none; flex: none; cursor: pointer; font: inherit; font-size: 12px; padding: 5px 11px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-btn:hover:not(:disabled) { border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
 .govx-btn[data-primary=true] { border-color: var(--dsw-alias-state-business-primary, #4a7dff); font-weight: 600; }
@@ -122,6 +125,12 @@ try {
 .govx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2, #34384a); }
 .govx-review { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); border: 1px solid var(--dsw-alias-state-warning-primary, #c9822f); }
 .govx-review .govx-hint { flex: 1; min-width: 180px; color: var(--dsw-alias-label-secondary, #b9c0cd); }
+.govx-banner { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--dsw-alias-state-warning-primary, #c9822f); background: rgba(201,130,47,.10); box-shadow: inset 3px 0 0 var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-banner-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.govx-banner-title { font-size: 15px; font-weight: 600; color: var(--dsw-alias-state-warning-primary, #c9822f); }
+.govx-banner-list { display: flex; flex-direction: column; gap: 6px; }
+.govx-banner-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 10px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-banner-row .govx-gate-hash { margin-left: auto; }
 .govx-marks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .govx-mark { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-mark .govx-pill { white-space: normal; }
@@ -264,8 +273,11 @@ try {
         // 服务端 writeGlobalArch 也会强制回填，这里先把它从文本框里剔掉，避免「看着能改」。
         const workspaceId = React.useMemo(() => readWorkspaceIdentity(props), [])
 
-        const load = React.useCallback(async (which) => {
-          setState((s) => ({ ...s, phase: 'loading', error: null }))
+        const load = React.useCallback(async (which, opts) => {
+          // silent=true（动作后局部刷新）：不切 phase、不清空 info，保持 .govx-page 节点与原滚动位置，
+          // 避免「点批准 → 组件早退成 loading 小页 → 滚动容器卸载重建 → scrollTop 归零跳回顶部」。
+          const silent = Boolean(opts && opts.silent)
+          setState((s) => (silent ? { ...s, error: null } : { ...s, phase: 'loading', error: null }))
           try {
             const status = await callApi('GET')
             const info = await callApi('POST', { action: 'arch', workspaceId: which || workspaceId || undefined })
@@ -291,7 +303,9 @@ try {
               coopDiag: null,
             }))
           } catch (error) {
-            setState((s) => ({ ...s, phase: 'error', status: null, info: null, error: error.message, busy: false }))
+            setState((s) => (silent
+              ? { ...s, busy: false, error: error.message }
+              : { ...s, phase: 'error', status: null, info: null, error: error.message, busy: false }))
           }
         }, [workspaceId])
 
@@ -332,7 +346,7 @@ try {
             action: 'arch-apply', workspaceId: state.selected, preset: state.preset,
           })
           setState((s) => ({ ...s, busy: false, last: result }))
-          await load(state.selected)
+          await load(state.selected, { silent: true })
           setState((s) => ({ ...s, last: result }))
         }, [state.selected, state.preset, load])
 
@@ -352,7 +366,7 @@ try {
             action: 'arch-new', path: state.newPath, title: state.newTitle,
           })
           setState((s) => ({ ...s, busy: false, last: result, newPath: '', newTitle: '' }))
-          if (result.ok) await load(result.title || undefined)
+          if (result.ok) await load(result.title || undefined, { silent: true })
         }, [state.newPath, state.newTitle, load])
 
         const runGate = React.useCallback(async (gate) => {
@@ -362,7 +376,7 @@ try {
             action: 'gate', gate: 'gate', args: [gate], workspaceId: state.selected,
           })
           setState((s) => ({ ...s, busy: false, last: payload }))
-          await load(state.selected)
+          await load(state.selected, { silent: true })
           setState((s) => ({ ...s, last: payload }))
         }, [state.selected, load])
 
@@ -373,7 +387,7 @@ try {
             action: 'gate-approve', workspaceId: state.selected, gate: name, confirm: true,
           })
           setState((s) => ({ ...s, busy: false, last: result }))
-          await load(state.selected)
+          await load(state.selected, { silent: true })
           setState((s) => ({ ...s, last: result }))
         }, [state.selected, load])
 
@@ -428,7 +442,7 @@ try {
           // 所以这里不补、也不带客户端自造的识别规则。
           const result = await callApiRaw('POST', { action: 'global-set', content })
           setState((s) => ({ ...s, busy: false, last: result, globalDirty: result.ok !== true }))
-          if (result.ok) await load(state.selected)
+          if (result.ok) await load(state.selected, { silent: true })
         }, [state.globalJson, state.selected, load])
 
         // ------------------------------------------------ 闸门验收通过条件：编辑 + 保存
@@ -458,7 +472,7 @@ try {
           setState((s) => ({ ...s, busy: true, error: null, last: null }))
           const result = await callApiRaw('POST', body)
           setState((s) => ({ ...s, busy: false, last: result }))
-          if (result.ok) await load(state.selected)
+          if (result.ok) await load(state.selected, { silent: true })
         }, [state.gateDraft, state.info, state.selected, load])
 
         const editNewGate = React.useCallback((field, value) => {
@@ -583,7 +597,7 @@ try {
             ...s, busy: false, last: result,
             newGate: result.ok ? { name: '', script: '', pass: '' } : s.newGate,
           }))
-          if (result.ok) await load(state.selected)
+          if (result.ok) await load(state.selected, { silent: true })
         }, [state.info, state.newGate, state.selected, load])
 
         if (state.phase === 'loading') {
@@ -1366,20 +1380,32 @@ try {
                       : '。随插件的安装程序会把 dsh-gate 链到探测路径。不执行 npm install -g。已有文件不覆盖。')
                   : null,
                 Array.isArray(d.configs) && d.configs.length > 0
-                  ? h('div', null, d.configs.map((c) => h('p', { className: 'govx-hint', key: c.key },
-                    h('code', null, c.key),
-                    ' 在 ' + (c.livesAt || c.targetFile || '—'),
-                    c.matches === true ? '。与推荐一致。' : '',
-                    c.matches === false ? '。现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended) + '。' : '',
-                    c.matches == null ? '。' + (c.note || '不能比对。') : '',
-                    c.writable === true ? '' : (c.writeBlock ? ' 不写入：' + c.writeBlock : ''))))
+                  ? h('div', null, d.configs.map((c) => h('div', { key: c.key },
+                    h('p', { className: 'govx-hint' },
+                      h('code', null, c.key),
+                      ' 在 ' + (c.livesAt || c.targetFile || '—'),
+                      c.matches === true ? '。与推荐一致。' : '',
+                      c.matches === false ? '。现在 ' + showVal(c.actual) + '，推荐 ' + showVal(c.recommended) + '。' : '',
+                      c.matches == null ? '。' + (c.note || '不能比对。') : '',
+                      c.writable === true ? '' : (c.writeBlock ? ' 不写入：' + c.writeBlock : '')),
+                    c.navigate
+                      ? h('div', { className: 'govx-nav' },
+                        h('span', { className: 'govx-nav-label' }, c.navigate.label || '去哪改'),
+                        h('span', { className: 'govx-nav-text' }, c.navigate.text))
+                      : null)))
                   : null,
                 Array.isArray(d.patches) && d.patches.length > 0
-                  ? h('div', null, d.patches.map((p) => h('p', { className: 'govx-hint', key: p.id },
-                    h('code', null, p.file),
-                    ' 在 ' + (p.livesAt || p.file),
-                    p.matches === true ? '。已登记。' : '。还没同时满足「文件在、且已登记」。',
-                    ' 不写入：' + (p.writeBlock || '面板不生成补丁。'))))
+                  ? h('div', null, d.patches.map((p) => h('div', { key: p.id },
+                    h('p', { className: 'govx-hint' },
+                      h('code', null, p.file),
+                      ' 在 ' + (p.livesAt || p.file),
+                      p.matches === true ? '。已登记。' : '。还没同时满足「文件在、且已登记」。',
+                      ' 不写入：' + (p.writeBlock || '面板不生成补丁。')),
+                    p.navigate
+                      ? h('div', { className: 'govx-nav' },
+                        h('span', { className: 'govx-nav-label' }, p.navigate.label || '去哪改'),
+                        h('span', { className: 'govx-nav-text' }, p.navigate.text))
+                      : null)))
                   : null,
                 h('div', { className: 'govx-actions' },
                   h('span', { className: 'govx-kicker' }, '人来确认'),
@@ -1539,7 +1565,26 @@ try {
               '这四个标记只描述当前区。「红灯」按每个闸门最新一份 verdict 计：pass 为 false，或 exit 不是 0，不看 6 小时。「待审」是人审记录里的哈希还没对上当前脚本。点闸门行上的「确认批准」才写入。交付前询问另看 6 小时内仍可用的合格 verdict，不在这四个标记里。'))
           : null
 
+        // 待审审批横幅：打开工作区视图即见，直接列出待审闸门名 + 哈希 + 批准按钮，
+        // 不必翻到下方闸门行去找「确认批准」。
+        const reviewBanner = !isGlobal && pending.length > 0
+          ? h('section', { className: 'govx-banner' },
+            h('div', { className: 'govx-banner-head' },
+              h('span', { className: 'govx-banner-title' }, '待你批准的闸门 · ' + pending.length + ' 个'),
+              h('span', { className: 'govx-hint' }, '批准后写入本区 agent/gate-approvals.json，刷新不会跳回顶部')),
+            h('div', { className: 'govx-banner-list' }, pending.map((p) =>
+              h('div', { className: 'govx-banner-row', key: p.gate },
+                h('code', { className: 'govx-gate-name' }, p.gate),
+                h('span', { className: 'govx-pill', 'data-warn': 'true' }, '待审'),
+                h('span', { className: 'govx-gate-hash' }, p.hash),
+                h('button', {
+                  className: 'govx-btn', 'data-primary': true,
+                  disabled: state.busy, onClick: () => approveGate(p.gate),
+                }, state.busy ? '批准中…' : '批准')))))
+          : null
+
         const workspaceView = h('div', { className: 'govx-gates' },
+          reviewBanner,
           statusBar,
           h('p', { className: 'govx-kicker' }, '这一区的文档方法'),
           archCard,

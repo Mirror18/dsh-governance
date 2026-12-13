@@ -59,7 +59,7 @@
 
 未锁定时卡片标题是「首次搭建：工作区名」，胶囊「未锁定」，选预设后按钮是「搭建架构」。这一次会写 `agent/workflow.json`，再调 `dsh-gate init` 幂等补 `VERIFY.md` 与 `agent/` 骨架，并在入口文件还不存在时落文档桩。已锁定时胶囊是「已锁定」，卡片文案是「锁定区不在这里改文件」。`architectureState` 拦住的是 `applyArchitecture` 再改骨架。「派发整理任务」固定在这张锁定卡上，和预设下拉在一起，不随指纹是否一致换位置。它只往该区的 taskboard 派一条 backlog 整理任务。目录指纹卡只对照，不放这个按钮。锁定的工作区不能从面板改自定义闸门，见 §1.4。
 
-预设下拉读的是 `~/.dsh/dsh-governance/schemes/presets/*.json` 的 `label`。`docs.method` 只接受 `diataxis`、`kcs`、`story-bible`、`code-as-truth`、`sop`、`freeform`。
+预设下拉读的是 `~/.dsh/dsh-governance/schemes/presets/*.json` 的 `label`。`docs.method` 只接受 `diataxis`、`kcs`、`story-bible`、`code-as-truth`、`sop`、`para`、`zettelkasten`、`adr`、`journal`、`freeform`。
 
 左侧还可以「注册工作区」：填家目录内已存在的绝对路径。这一步只注册，不搭骨架。
 

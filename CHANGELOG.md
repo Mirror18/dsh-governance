@@ -1,3 +1,7 @@
+## 派发的整理任务改为 todo（2026-12-13，版本仍是 0.13.0）
+
+行为变更：`buildReorgTask`（`lib/arch-board.js`）派出的任务状态从 `backlog` 改为 `todo`。原因：`claim = todo→in_progress`，`backlog` 是「未授权/待批准」，agent 认领不了——任务能建出来却停在 backlog 无法执行。改为 todo 后「派发即可认领」，去掉一次人工批准步骤。承接前一轮修复（面板传工作区标题时按根路径反查台账拿规范 UUID，任务才能落到正确项目；文档方法下拉 6→10 种）；本轮只改 status 一个字段，派发正文/清单/标题不变。测试 `test/architecture.test.js` 断言同步改为 todo。
+
 ## 能力地图：三问盘点的只读视图（2026-12-12，版本 0.13.0）
 
 新增附属能力「能力地图」，在治理环全局视图里回答三个问题：① DSH 已内置哪些能力（底座六组静态盘点）② 插件能提供哪些能力（六大工作流域：实时在位的按 role 归组 + 29 个已装插件静态目录）③ 最终需要哪些能力（用户 2026-12-12 决策快照 + 6 套按项目类型预设的选型）。新增 `lib/capability-map.js`（纯函数，只读合成，不读盘不 spawn）、`index.js` 的 `capabilityInfo()` API、`lib/route.js` 的只读 `capability-map` 动作、`client.js` 的只读卡片。

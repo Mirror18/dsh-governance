@@ -211,7 +211,7 @@ test('buildReorgTask：字段照 taskboard POST 口径，正文只碰本区、�
   assert.ok(body.title.length <= 200)
   assert.equal(body.workspaceId, 'ws-1')
   assert.equal(body.urgency, 'normal')
-  assert.equal(body.status, 'backlog') // 只准 backlog/todo
+  assert.equal(body.status, 'todo') // 派发即可认领：todo 才能 claim→in_progress，backlog 认领不了
   assert.ok(Array.isArray(body.checklist))
   assert.ok(body.checklist.every((x) => typeof x === 'string'))
   assert.match(body.prompt, /目标方法：kcs/)

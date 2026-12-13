@@ -128,6 +128,26 @@ test('面板：打开就看见三条业务，配合卡里再分成这三段', ()
   assert.match(narrow, /\.govx-marks \{ grid-template-columns: 1fr 1fr; \}/)
 })
 
+test('面板：只读/补丁/advisory 项渲染「去哪改」导航，不写台账也不造补丁', () => {
+  const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
+  // 配置项与补丁项之后都渲染 navigate 行，复用醒目样式（govx-nav）而非普通 hint。
+  assert.match(card, /c\.navigate/)
+  assert.match(card, /p\.navigate/)
+  assert.match(card, /className: 'govx-nav'/)
+  assert.match(card, /govx-nav-label/)
+  assert.match(card, /govx-nav-text/)
+  assert.match(card, /c\.navigate\.label \|\| '去哪改'/)
+  // 导航正文由后端 outside-recs.js 提供（在 stitch-ecosystem.test.js 里断言其
+  // 精确落点：看板设置/通用设置/gate-approvals.json/升级插件）；这里只锁
+  // 面板如实渲染后端给的 navigate.text，不把正文硬编码进 client.js。
+  assert.match(card, /c\.navigate\.text/)
+  assert.match(card, /p\.navigate\.text/)
+  // 样式存在：蓝色左侧色条 + 徽标。
+  const css = client.slice(client.indexOf('const CSS'), client.indexOf('function ensureStyle'))
+  assert.match(css, /\.govx-nav \{/)
+  assert.match(css, /\.govx-nav-label \{/)
+})
+
 test('面板：能力地图是全局视图的只读附属卡，三问齐全、不按区、不写入', () => {
   assert.match(index, /buildCapabilityMap/)
   assert.match(index, /async capabilityInfo/)
@@ -162,6 +182,41 @@ test('面板入口叫治理环，第一张卡仍是插件配合', () => {
   assert.equal(client.includes('插件缝合'), false)
   for (const gone of ['项目架构', '项目整体架构', '架构节点', '全局架构层', '保存全局架构']) {
     assert.equal(client.includes(gone), false, gone)
+  }
+})
+
+test('面板：待审审批横幅在工作区视图顶部显眼可点，批准不跳顶', () => {
+  // 横幅是独立 section，定义在 workspaceView 之前、并作为 workspaceView 的首个子节点排在最前（statusBar 之前）。
+  const pageReturn = client.lastIndexOf('return h(\'div\', { className: \'govx-page\'')
+  const view = client.slice(client.indexOf('const reviewBanner'), pageReturn)
+  assert.match(view, /const reviewBanner/)
+  assert.ok(view.indexOf('const reviewBanner') < view.indexOf('const workspaceView'))
+  const workspaceBody = client.slice(client.indexOf('const workspaceView'), pageReturn)
+  assert.ok(workspaceBody.indexOf('reviewBanner,') < workspaceBody.indexOf('statusBar,'), '横幅须排在 statusBar 之前')
+  assert.match(view, /className: 'govx-banner'/)
+  assert.match(view, /待你批准的闸门/)
+  // 横幅按钮直调 approveGate，且用 pending 列表的名字/哈希。
+  const bannerSrc = client.slice(client.indexOf('const reviewBanner'), client.indexOf('const workspaceView'))
+  assert.match(bannerSrc, /onClick: \(\) => approveGate\(p\.gate\)/)
+  assert.match(bannerSrc, /p\.hash/)
+  // 样式存在且醒目（warning 色 + 左侧色条）。
+  const css = client.slice(client.indexOf('const CSS'), client.indexOf('function ensureStyle'))
+  assert.match(css, /\.govx-banner \{/)
+  assert.match(css, /box-shadow: inset 3px 0 0 var\(--dsw-alias-state-warning-primary/)
+})
+
+test('面板：动作后刷新走 silent，不切 loading、不卸载滚动容器（消除跳顶）', () => {
+  // load 支持 silent 模式：silent 分支不写 phase:'loading'，保住 .govx-page 节点。
+  assert.match(client, /const load = React\.useCallback\(async \(which, opts\) =>/)
+  assert.match(client, /const silent = Boolean\(opts && opts\.silent\)/)
+  assert.match(client, /silent \? \{ \.\.\.s, error: null \} : \{ \.\.\.s, phase: 'loading', error: null \}/)
+  assert.match(client, /silent\s*\n\s*\? \{ \.\.\.s, busy: false, error: error\.message \}/)
+  // 所有动作后的局部刷新都带 silent；首次 load() 与 select 不带（仍可短暂 loading）。
+  const after = client.slice(client.indexOf('const applyArch'))
+  const refreshes = after.match(/await load\([^\n]*\)/g) || []
+  assert.ok(refreshes.length >= 6, '动作后应有多处局部刷新')
+  for (const r of refreshes) {
+    assert.match(r, /silent: true/, '动作后刷新必须 silent：' + r)
   }
 })
 

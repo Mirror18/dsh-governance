@@ -235,7 +235,7 @@ test('agent 目录是指向区外的软链接 → 拒绝写入', () => {
 // ---------------------------------------------------------------- 方法元数据与默认闸门
 
 test('每种文档方法都带 unit / index / breaks 三把尺子', () => {
-  assert.equal(DOC_METHODS.length, 6)
+  assert.equal(DOC_METHODS.length, 10)
   for (const method of DOC_METHODS) {
     assert.equal(typeof method.unit, 'string', method.id + ' 缺 unit')
     assert.equal(typeof method.index, 'string', method.id + ' 缺 index')

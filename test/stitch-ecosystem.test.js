@@ -147,8 +147,11 @@ test('diagnose 按嵌套值判断漂移，注释和未装上都不造成假漂�
   const token = gate.diagnoses[0].configs.find((cfg) => cfg.key === 'approvalToken')
   assert.equal(arch.writable, false)
   assert.match(arch.writeBlock, /不改 AGENTS.md/)
+  assert.match(arch.navigate.text, /准备安装/)
   assert.equal(token.matches, null)
   assert.match(token.writeBlock, /这张卡不写人审记录/)
+  assert.match(token.navigate.text, /gate-approvals\.json/)
+  assert.match(token.navigate.text, /确认批准/)
 })
 
 test('看板台账、补丁和前后缀按真实位置核对，面板不写台账和补丁', () => {
@@ -160,11 +163,12 @@ test('看板台账、补丁和前后缀按真实位置核对，面板不写台�
     '  systemPromptSuffix: ""',
     '',
   ].join('\n')
-  const ledgerText = JSON.stringify({ settings: { isolation: 'worktree', allowClaimFromLinkedRoots: true } })
+  // 真实台账把隔离键写成 defaultIsolation，值为 worktree。
+  const ledgerText = JSON.stringify({ settings: { defaultIsolation: 'worktree', allowClaimFromLinkedRoots: true } })
   const sitePatches = {
-    rows: [{ pkg: 'dsh-taskboard@0.10.1', file: 'patches/dsh-taskboard@0.10.1.patch' }],
-    'patches/dsh-taskboard@0.10.1.patch': { present: false, registered: true },
-    'patches/dsh-streamfold@0.7.14.patch': { present: true, registered: true },
+    rows: [{ pkg: 'dsh-taskboard@0.10.4', file: 'patches/dsh-taskboard@0.10.4.patch' }],
+    'patches/dsh-taskboard@0.10.4.patch': { present: false, registered: true },
+    'patches/dsh-streamfold@0.7.15.patch': { present: true, registered: true },
   }
   const board = diagnosePluginAlignment('dsh-taskboard', { sourceText, ledgerText, sitePatches })
   const claim = board.diagnoses[0].configs.find((cfg) => cfg.key === 'allowClaimFromLinkedRoots')
@@ -174,11 +178,23 @@ test('看板台账、补丁和前后缀按真实位置核对，面板不写台�
   assert.equal(claim.actual, false)
   assert.equal(claim.writable, true)
   assert.match(claim.livesAt, /cordis.patch.yml/)
+  // defaultIsolation 是真实台账键，必须识别为 match；不再只认 isolation。
   assert.equal(isolation.matches, true)
+  assert.equal(isolation.actual, 'worktree')
   assert.equal(isolation.writable, false)
   assert.match(isolation.writeBlock, /不写/)
+  // 只读项必须带精确导航：去任务看板的设置面板改，不再只丢一句技术说明。
+  assert.equal(typeof claim.navigate, 'object')
+  assert.match(claim.navigate.text, /看板设置/)
+  assert.match(claim.navigate.text, /通用设置/)
+  assert.match(claim.navigate.text, /从关联工作区根目录认领/)
+  assert.equal(typeof isolation.navigate, 'object')
+  assert.match(isolation.navigate.text, /默认执行隔离/)
+  assert.match(isolation.navigate.text, /保存设置/)
   assert.equal(capture.matches, false)
   assert.match(capture.writeBlock, /不会生成或覆盖补丁/)
+  assert.match(capture.navigate.text, /升级/)
+  assert.match(board.diagnoses[0].patches[0].navigate.text, /升级/)
   const fold = diagnosePluginAlignment('dsh-streamfold', { sourceText, ledgerText, sitePatches })
   assert.equal(fold.diagnoses[0].patches[0].matches, true)
   const overlap = assessCostOverlap([
@@ -192,6 +208,56 @@ test('看板台账、补丁和前后缀按真实位置核对，面板不写台�
   const yes = filled.findings.find((item) => item.id === 'dsh-context-prefix')
   assert.equal(yes.stacked, 'yes')
   assert.equal(yes.detail.includes('SECRETTEXT'), false)
+})
+
+test('真实 profile 结构：config: 嵌套 + 形状归一 + advisory 键不造成假漂移', () => {
+  // 复刻本机 ~/.dsh/profiles/web/cordis.patch.yml 的 mnemon 块真实形状。
+  const sourceText = [
+    '- id: mnemon',
+    '  config:',
+    '    storageScope: workspaces',
+    '    runtimeMemory:',
+    '      bm25Recall: true',
+    '      inheritToSubagents: true',
+    '    memoryView:',
+    '      strategyTypeId: default-three-tier',
+    '    idleReview:',
+    '      enabled: true',
+    '      silent: true',
+    '      provider: spawn',
+    '',
+  ].join('\n')
+  const diag = diagnosePluginAlignment('dsh-mnemon', { sourceText })
+  const byKey = Object.fromEntries(diag.diagnoses[0].configs.map((cfg) => [cfg.key, cfg]))
+  // config: 下的键必须被读到（不是 missing）。
+  assert.equal(byKey.storageScope.matches, true)
+  assert.equal(byKey.storageScope.actual, 'workspaces')
+  assert.equal(byKey['runtimeMemory.bm25Recall'].matches, true)
+  assert.equal(byKey['runtimeMemory.inheritToSubagents'].matches, true)
+  // memoryView 对象形状归一到标量；idleReview {silent,provider} 归一到 {mode,trigger}。
+  assert.equal(byKey.memoryView.matches, true)
+  assert.equal(byKey.idleReview.matches, true)
+  assert.equal(diag.diagnoses[0].hasDrift, false)
+
+  // 虚构键（streamfold.pinPrompt / bws.injectionMode）标为 advisory：不可比、不计漂移。
+  // streamfold 的补丁要登记在位，才能把漂移判定隔离到 advisory 配置上。
+  const foldPatches = {
+    rows: [{ pkg: 'dsh-streamfold@0.7.15', file: 'patches/dsh-streamfold@0.7.15.patch' }],
+    'patches/dsh-streamfold@0.7.15.patch': { present: true, registered: true },
+  }
+  const fold = diagnosePluginAlignment('dsh-streamfold', { sourceText, sitePatches: foldPatches })
+  const pin = fold.diagnoses[0].configs.find((cfg) => cfg.key === 'pinPrompt')
+  assert.equal(pin.matches, null)
+  assert.equal(pin.valueStatus, 'advisory')
+  assert.equal(pin.navigate.label, '无需改')
+  assert.match(pin.navigate.text, /内建行为/)
+  assert.equal(fold.diagnoses[0].hasDrift, false)
+  const bws = diagnosePluginAlignment('dsh-bws', { sourceText, sitePatches: {} })
+  const inj = bws.diagnoses[0].configs.find((cfg) => cfg.key === 'injectionMode')
+  assert.equal(inj.matches, null)
+  assert.equal(inj.valueStatus, 'advisory')
+  assert.match(inj.navigate.text, /内建行为/)
+  assert.equal(bws.diagnoses[0].hasDrift, false)
 })
 
 test('成本叠注入只写口径，不写数字', () => {

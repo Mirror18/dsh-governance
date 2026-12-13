@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "label": "PARA 行动分类（ Projects / Areas / Resources / Archives ）",
+  "description": "【按项目类型选型：个人知识管理 / 任务与资料归位】以「一份资料按当前可行动性」为管理单元：Projects（有完成条件的项目）/ Areas（需持续维护的领域）/ Resources（可参考资料）/ Archives（已归档）。靠四个顶层目录 + 各自索引页检索。适合：个人笔记库、资料整理区。规模失效点：项目长期没有完成条件，或资源层变成塞满不再可行动内容的垃圾桶。",
+  "docs": {
+    "method": "para",
+    "entry": "README.md"
+  }
+}
