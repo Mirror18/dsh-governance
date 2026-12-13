@@ -642,7 +642,7 @@ export function apply (ctx, config = {}) {
       const emptySignals = { mismatch: false, pending: 0, red: 0, declared: null, inferred: null }
       const workspaces = records.map((w) => {
         const root = w.path && w.present ? w.path : null
-        const arch = root ? architectureState(root) : { root: null, sessions: 0, skeleton: { hasScheme: false, hasVerify: false, ready: false }, locked: false, reason: '目录不可达或路径未登记' }
+        const arch = root ? architectureState(root) : { root: null, sessions: 0, skeleton: { hasScheme: false, hasVerify: false, ready: false }, stage: 'S0', label: '未搭建', locked: false, reason: '目录不可达或路径未登记' }
         const real = root ? resolveScheme(root, { presets }) : { docs: {}, docsSource: 'undeclared', projectFile: null, scheme: null }
         // 左侧列表的问题标记：只读，不改闸门判定。单个区读失败就当没有标记。
         let signals = emptySignals

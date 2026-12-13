@@ -80,7 +80,21 @@ test('空区：未锁定，可以首次搭建', () => {
   assert.equal(arch.locked, false)
   assert.equal(arch.sessions, 0)
   assert.equal(arch.skeleton.ready, false)
+  assert.equal(arch.stage, 'S0')
+  assert.equal(arch.label, '未搭建')
   assert.match(arch.reason, /还没跑过会话/)
+})
+
+test('architectureState 透出派生阶段的 label（面板徽标要用，不能只给 stage）', () => {
+  // 单一真源在 deriveLifecycle 返回 {stage,label}；architectureState 曾漏掉 label，
+  // 导致面板 archLabel 读不到、徽标只显示「S2」不显示「成长期」。
+  makeSession(1)
+  writeProject()
+  // readGateCount 认 `key: script.mjs` 行（见 lib/lifecycle.js 的 GATE_LINE）。
+  writeFileSync(join(root, 'VERIFY.md'), '## 闸门\ndocs-index-sync: agent/gates/docs-index-sync.mjs\n', 'utf8')
+  const arch = architectureState(root)
+  assert.equal(arch.stage, 'S2')
+  assert.equal(arch.label, '成长期')
 })
 
 test('跑过一次会话即锁定（用户：进行第一次会话之后就无法更改）', () => {
