@@ -92,7 +92,7 @@ test('本区有 VERIFY.md 且闸门未跑 → 仍要 ask（提示跑闸）', wit
     '',
     '## 闸门',
     '',
-    '- demo：`agent/gates/demo.mjs`',
+    'demo: agent/gates/demo.mjs',
     '',
   ].join('\n'))
   resetHostState()

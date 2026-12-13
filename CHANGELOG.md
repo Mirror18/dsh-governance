@@ -1,3 +1,13 @@
+## 治理环生命周期派生状态机 S0–S3（2026-12-13，版本仍是 0.13.0）
+
+行为变更（2026-12-13 用户拍板 m00545「派生 / 按推荐来 / 全做」）：
+- **单一真源**：新增 `lib/lifecycle.js`（`deriveLifecycle` + `STAGE_S0..S3`），从可观测事实（会话数 / 骨架 / 闸门声明数 / 近期合格 verdict）现算 stage 与 locked，不存盘。`lib/architecture.js` 与 `lib/services/architecture.js` 两处 `architectureState` 委派为单一真源；locked 派生与改造前等价，reason 文案保留。stage 仅面板展示，无鉴权消费者，锁定决策仍读 locked。
+- **S1 空骨架分流**：`lib/verdicts.js` 的 `evaluateVerify` 加零闸门分支——有 VERIFY.md 但零真实闸门时发「补闸门声明」ask，取代无法满足的「去跑闸」ask。分支排在近期 verdict 检查之前、返回 ask 而非免问，严格更严。
+- **VERIFY.md init 模板瘦身**：`lib/gate.mjs` 与 `src/dsh-gate/lib-gate.mjs` 删除「记忆载体 / 明确不做什么」两段散文，改为一句指向 AGENTS.md 单一真源；闸门声明段保留。
+- **修复**：`src/dsh-gate/bin/dsh-gate.mjs` USAGE 重复打印两遍的 approve 用法行去重（文件内与 --help 输出均只出现一次）。
+
+测试 `npm test` 388 pass / 0 fail（baseline 352/0；新增 lifecycle 8 例 + verdicts S1 1 例 + CLI 模板断言 + scheme-wiring fixture 修正）。无上下文安全评审结论 CLEAN（无授权绕过 / 身份降级 / 判断分叉）。plan、plugin-manifest、docs-index-sync、verdict-reflow 交付前重跑全 PASS；红灯/纠正四条三段式锚点回流 `agent/记忆回流.md`。注：`src/dsh-gate` 非 git 仓，其两处改动不随本提交入库。
+
 ## 派发的整理任务改为 todo（2026-12-13，版本仍是 0.13.0）
 
 行为变更：`buildReorgTask`（`lib/arch-board.js`）派出的任务状态从 `backlog` 改为 `todo`。原因：`claim = todo→in_progress`，`backlog` 是「未授权/待批准」，agent 认领不了——任务能建出来却停在 backlog 无法执行。改为 todo 后「派发即可认领」，去掉一次人工批准步骤。承接前一轮修复（面板传工作区标题时按根路径反查台账拿规范 UUID，任务才能落到正确项目；文档方法下拉 6→10 种）；本轮只改 status 一个字段，派发正文/清单/标题不变。测试 `test/architecture.test.js` 断言同步改为 todo。

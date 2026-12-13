@@ -28,6 +28,11 @@ test('外壳提供五个子命令，init 在子进程里写本区骨架', () => 
     assert.equal(init.status, 0, init.stderr)
     assert.equal(existsSync(join(dir, 'VERIFY.md')), true)
     assert.equal(existsSync(join(dir, 'agent', 'gate-approvals.json')), false)
+    // VERIFY.md init 模板瘦身（2026-12-13 m00545）：闸门声明留下，散文归 AGENTS.md
+    const verifyText = readFileSync(join(dir, 'VERIFY.md'), 'utf8')
+    assert.match(verifyText, /## 闸门/, '闸门声明必须留在 VERIFY.md')
+    assert.doesNotMatch(verifyText, /## 记忆载体/, '记忆载体散文应移到 AGENTS.md')
+    assert.doesNotMatch(verifyText, /## 明确不做什么/, '「明确不做什么」散文应移到 AGENTS.md')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

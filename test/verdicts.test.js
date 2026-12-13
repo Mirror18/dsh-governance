@@ -236,6 +236,20 @@ test('已初始化但无近期 verdict（含只有 FAIL）→ ask 并提示跑�
   } finally { s.cleanup() }
 })
 
+test('S1 空骨架：有 VERIFY.md 但零真实闸门 → ask 提示补闸门声明，而非去跑闸', () => {
+  const s = sandbox()
+  try {
+    // 只有标题/说明，没有任何 name: path.mjs 闸门行
+    s.writeVerify('# 本区验证契约\n\n（闸门尚未声明）\n')
+    const d = evaluateVerify({ ...base, root: s.dir })
+    assert.equal(d.kind, 'ask')
+    assert.match(d.reason, /闸门/)
+    // 关键：不再发「去跑闸」的无解 ask——零闸门时根本无闸可跑
+    assert.doesNotMatch(d.reason, /dsh-gate gate <name>/)
+    assert.match(d.reason, /VERIFY\.md/)
+  } finally { s.cleanup() }
+})
+
 test('verdictMaxAgeMs 可调：把窗口设为 0 则永远视为过期', () => {
   const s = sandbox()
   try {
