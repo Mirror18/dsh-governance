@@ -641,6 +641,16 @@ try {
         const preset = presets.find((p) => p.name === state.preset) || presets[0] || null
         const presetName = preset ? preset.name : ''
 
+        // 阶段徽标（2026-12-13 S0–S3）：stage/label 来自 lib/lifecycle.js 的派生事实，
+        // 后端 archInfo 挂在 workspaces[].arch 上。旧 fallback 对象可能没有 stage，容错显示 '—'。
+        // 必须声明在 archCard（下方）之前：archCard 的徽标也用 stageText，晚声明会撞 const TDZ。
+        const archStage = chosen && chosen.arch ? (chosen.arch.stage || '') : ''
+        const archLabel = chosen && chosen.arch ? (chosen.arch.label || '') : ''
+        const stageText = archStage ? (archStage + (archLabel ? ' ' + archLabel : '')) : '—'
+        const stageBadge = (extra) => h('span', {
+          className: 'govx-pill', 'data-on': String(Boolean(chosen && chosen.arch && chosen.arch.locked)),
+        }, stageText + (extra ? ' · ' + extra : ''))
+
         // -------------------------------------------------------------- 左列
         const globalNode = h('button', {
           className: 'govx-ws', 'data-active': String(isGlobal),
@@ -1019,7 +1029,7 @@ try {
               h('div', null,
                 h('div', { className: 'govx-label' }, '首次搭建：' + chosen.title),
                 h('p', { className: 'govx-hint' }, chosen.arch.reason || '还没跑过会话，可以在这里搭第一次骨架。')),
-              h('span', { className: 'govx-pill', 'data-on': false }, '未锁定')),
+              h('span', { className: 'govx-pill', 'data-on': false }, stageText + ' · 未锁定')),
             h('p', { className: 'govx-hint' }, '选预设只影响这一次搭建，第一次会话之后锁定。'),
             h('details', { className: 'govx-details' },
               h('summary', null, '搭建时会写什么'),
@@ -1044,7 +1054,7 @@ try {
               h('div', null,
                 h('div', { className: 'govx-label' }, '架构已锁定：' + chosen.title),
                 h('p', { className: 'govx-hint' }, chosen.arch.reason || '跑过会话，架构不能在这里改。')),
-              h('span', { className: 'govx-pill', 'data-on': true }, '已锁定')),
+              h('span', { className: 'govx-pill', 'data-on': true }, stageText + ' · 已锁定')),
             h('p', { className: 'govx-hint' },
               '当前方法：' + (chosen.methodLabel || chosen.method || '未声明')
               + (chosen.entry ? ' · 入口 ' + chosen.entry : '')
@@ -1548,8 +1558,7 @@ try {
             h('div', { className: 'govx-marks' },
               h('div', { className: 'govx-mark' },
                 h('span', { className: 'govx-kicker' }, '架构'),
-                h('span', { className: 'govx-pill', 'data-on': String(Boolean(chosen.arch && chosen.arch.locked)) },
-                  chosen.arch && chosen.arch.locked ? '已锁定' : '可首次搭建')),
+                stageBadge(chosen.arch && chosen.arch.locked ? '已锁定' : '可首次搭建')),
               h('div', { className: 'govx-mark' },
                 h('span', { className: 'govx-kicker' }, '文档方法'),
                 methodMark),

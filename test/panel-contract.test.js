@@ -241,6 +241,26 @@ test('面板：锁定时自定义闸门不给改，确认批准不看这把锁',
   assert.match(client, /disabled: state\.busy \|\| isGlobal, onClick: \(\) => approveGate\(g\)/)
 })
 
+test('面板：架构标记展示 S0–S3 生命周期阶段（stage/label），不是布尔二态', () => {
+  // 阶段文案来自 lib/lifecycle.js 的 deriveLifecycle（S0 未搭建 / S1 空骨架 / S2 成长期 / S3 成熟期）。
+  assert.match(client, /const archStage = chosen && chosen\.arch \? \(chosen\.arch\.stage \|\| ''\) : ''/)
+  assert.match(client, /const archLabel = chosen && chosen\.arch \? \(chosen\.arch\.label \|\| ''\) : ''/)
+  assert.match(client, /const stageText = archStage \? \(archStage \+ \(archLabel \? ' ' \+ archLabel : ''\)\) : '—'/)
+  assert.match(client, /stageBadge\(chosen\.arch && chosen\.arch\.locked \? '已锁定' : '可首次搭建'\)/)
+  assert.match(client, /stageText \+ ' · 未锁定'/)
+  assert.match(client, /stageText \+ ' · 已锁定'/)
+  // TDZ 回归：archCard 与状态栏都引用 stageText，声明必须早于两处最早的使用点。
+  // 曾把 const stageText 放在 statusBar 旁（line ~1546），archCard（line ~1007）先执行 → ReferenceError 面板崩溃。
+  const declAt = client.indexOf('const stageText =')
+  const archCardAt = client.indexOf('let archCard')
+  const statusBarAt = client.indexOf('const statusBar =')
+  assert.ok(declAt > 0 && archCardAt > 0 && statusBarAt > 0)
+  assert.ok(declAt < archCardAt, 'stageText 声明必须早于 archCard（否则 const TDZ 崩溃）')
+  assert.ok(declAt < statusBarAt)
+  // 后端 archInfo 的无根 fallback 也要带 stage/label，保证 API 字段恒定。
+  assert.match(index, /stage: 'S0', label: '未搭建'/)
+})
+
 test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 action 仍挂着', () => {
   assert.match(index, /boardSignalsFromFacts/)
   assert.match(index, /latestVerdictByGate/)
