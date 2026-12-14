@@ -29,6 +29,23 @@ test('插件六大工作流域齐全，每域有归组线索或 focus', () => {
   assert.deepEqual(PLUGIN_CATALOG.map((d) => d.domain), ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'])
 })
 
+test('能力地图不再收录已卸载的 dsh-deja（2026-12-14 已删）', () => {
+  const allItems = PLUGIN_CATALOG.flatMap((d) => d.items)
+  assert.ok(!allItems.some((s) => /deja/i.test(s)), '目录里不应再有 dsh-deja')
+  const a4 = DECISIONS.find((d) => d.id === 'A4')
+  assert.ok(a4)
+  assert.ok(!/按需启用|deja 管历史检索/.test(a4.choice + a4.meaning), 'A4 决策不应再写 deja 分工/按需启用的误导')
+  assert.match(a4.meaning, /卸载退役|已删/, 'A4 应如实记录 deja 已退役')
+})
+
+test('联网 owner 单一：内置检索组不再自称联网检索 owner，指向 modsearch', () => {
+  const retrieval = BUILTIN_GROUPS.find((g) => g.id === 'retrieval')
+  assert.ok(retrieval)
+  // role 不应再以「联网检索」起头自称 owner；提到 modsearch 是 owner 是必要说明，保留。
+  assert.ok(!/^联网检索/.test(retrieval.role), '内置底座不该以「联网检索」起头自称 owner')
+  assert.match(retrieval.role, /modsearch/, '应指向真正的 sole owner')
+})
+
 test('projectTypeOf：认「【按项目类型选型：…】」锚点，退回 description 首句/label', () => {
   assert.equal(projectTypeOf({ description: '【按项目类型选型：领域问答 / 排障手册】以一个问题为单元。' }), '领域问答 / 排障手册')
   assert.equal(projectTypeOf({ description: '【按项目类型选型:资料仓】x' }), '资料仓')

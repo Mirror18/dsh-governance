@@ -45,6 +45,22 @@ test('memory-governor: seed generation from workspace files', () => {
   }
 });
 
+test('memory-governor: 探针认 mnemon.db 而非 storage.sqlite', () => {
+  const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-ws-'));
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-home-'));
+  try {
+    const hash = getWorkspaceMemoryHash(tmpWs);
+    const dataDir = path.join(tmpHome, '.mnemon', 'workspaces', hash, 'data', 'main');
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'mnemon.db'), 'fake-db', 'utf-8');
+    const status = getWorkspaceMemoryStatus(tmpWs, tmpHome);
+    assert.equal(status.database.exists, true, 'mnemon.db 存在时 database.exists 应为 true');
+  } finally {
+    fs.rmSync(tmpWs, { recursive: true, force: true });
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
 test('memory-governor: warmup memory creates files and updates status', () => {
   const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-ws-'));
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-mem-home-'));
