@@ -282,8 +282,79 @@ test('成本叠注入只写口径，不写数字', () => {
   assert.equal(/\d/.test(blob), false)
   assert.equal(overlap.findings.find((item) => item.id === 'billion-context-stack').stacked, 'yes')
   assert.equal(overlap.findings.find((item) => item.id === 'modsearch-quota').stacked, 'yes')
-  assert.equal(overlap.findings.find((item) => item.id === 'dsh-context-prefix').stacked, 'possible')
+  // 前后缀的生效值有确定落盘位置（settings 配置编辑器写回 cordis.patch.yml）：
+  // patch 可读但没有 dsh-context/context 前后缀键 → 默认空串 → 确定未叠上。
+  assert.equal(overlap.findings.find((item) => item.id === 'dsh-context-prefix').stacked, 'no')
   assert.match(overlap.findings.find((item) => item.id === 'dsh-context-prefix').detail, /dsh-context/)
+})
+
+test('成本叠注入：读热记忆把「计划+热记忆」「长材料+热记忆」转成确定', () => {
+  const diagnoses = [
+    { id: 'dsh-planning-with-files', installed: true, configs: [] },
+    { id: 'dsh-squeeze', installed: true, configs: [] },
+    { id: 'dsh-mnemon', installed: true, configs: [] },
+  ]
+  const parsed = parseIdBlocks('- id: mnemon\n  storageScope: workspaces\n')
+  const pick = (overlap, id) => overlap.findings.find((item) => item.id === id)
+
+  // 热记忆干净（只有结论和事实，没有计划全文/原文）→ 两项都确定未叠上。
+  const clean = assessCostOverlap(diagnoses, parsed, undefined, {
+    hotMemory: { ok: true, text: 'WSL 写文件坑：用 python 原地覆写。§\n服务器出口归拢在 ~/server-keys。' },
+  })
+  assert.equal(pick(clean, 'plan-and-memory').stacked, 'no')
+  assert.equal(pick(clean, 'squeeze-memory').stacked, 'no')
+
+  // 热记忆里写了计划全文（planning-with-files 结构标记）→ plan 判会叠上。
+  const planDirty = assessCostOverlap(diagnoses, parsed, undefined, {
+    hotMemory: { ok: true, text: '项目计划：## 目标文件 task_plan.md、findings.md、progress.md。\n## 验证 npm test。' },
+  })
+  assert.equal(pick(planDirty, 'plan-and-memory').stacked, 'yes')
+  // 热记忆里写了长材料原文（原文/摘录标记）→ squeeze 判会叠上。
+  const rawDirty = assessCostOverlap(diagnoses, parsed, undefined, {
+    hotMemory: { ok: true, text: '备忘：<原始材料>……整段原文粘贴于此……</原始材料>' },
+  })
+  assert.equal(pick(rawDirty, 'squeeze-memory').stacked, 'yes')
+
+  // 热记忆读不到 → 两项都保留 possible（诚实三态）。
+  const unknown = assessCostOverlap(diagnoses, parsed, undefined, {
+    hotMemory: { ok: false, text: '', unreadable: true },
+  })
+  assert.equal(pick(unknown, 'plan-and-memory').stacked, 'possible')
+  assert.equal(pick(unknown, 'squeeze-memory').stacked, 'possible')
+
+  // 三项判定都不能写数字。
+  const blob = [clean, planDirty, rawDirty, unknown].map((o) => o.findings.map((f) => f.detail + f.change).join('\n')).join('\n')
+  assert.equal(/\d/.test(blob), false)
+})
+
+test('成本叠注入：bundle 层嵌套 config 的 auto/fetchProvider 也要读到，避免误报 possible', () => {
+  // 真机形状：插件 bundle 层把值写进 config: 嵌套里，profile 层没有这两个键。
+  // 这是上一轮 synergy-detector「只读一层配置源」误报的同类回归。
+  const profileParsed = parseIdBlocks([
+    '- id: command-compact',
+    '  disabled: true',
+    '',
+  ].join('\n'))
+  const bundleParsed = parseIdBlocks([
+    '- id: compaction-basic',
+    '  config:',
+    '    auto: false',
+    '- id: web',
+    '  config:',
+    '    fetchProvider: http',
+    '',
+  ].join('\n'))
+  const diagnoses = [
+    { id: 'billion-context', installed: true, configs: [] },
+    { id: '@liustack/modsearch', installed: true, configs: [] },
+  ]
+  const overlap = assessCostOverlap(diagnoses, profileParsed, [bundleParsed])
+  const fold = overlap.findings.find((item) => item.id === 'billion-context-stack')
+  const quota = overlap.findings.find((item) => item.id === 'modsearch-quota')
+  assert.equal(fold.stacked, 'no')
+  assert.match(fold.detail, /auto 为 false/)
+  assert.equal(quota.stacked, 'no')
+  assert.match(quota.detail, /fetchProvider 为 http/)
 })
 
 test('没有 confirm 不写入 profile', () => {

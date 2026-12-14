@@ -26,9 +26,10 @@
  * 这里改为：新 apply 先拆除任何既存实例，再注册；注册失败时清理半成品并复位。
  */
 import { evaluateAsk } from './lib/policy.js'
+import { resolvePosture, adaptDecisionForPosture } from './lib/posture.js'
 import { makeGovernanceRoute } from './lib/route.js'
 import { ACTIONS, resolveCliPath, runCli } from './lib/runner.mjs'
-import { autoGateOnApprove, createPendingAsks } from './lib/approve-auto-gate.mjs'
+import { autoGateOnApprove, createPendingAsks, planAutoGate } from './lib/approve-auto-gate.mjs'
 import { VERDICT_MAX_AGE_MS, hasRecentPassingVerdict } from './lib/verdicts.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -241,6 +242,67 @@ export function apply (ctx, config = {}) {
     }
   }
 
+  // 读宿主的审批策略（概念宪法 §1）。`ctx.get('approval')` 是宿主自己的消费方式
+  // （dsh-tools/lib/pipeline.js:619 同款）；effectivePolicy 需要 session，从 exec 拿。
+  // 拿不到服务/session 时返回 undefined → resolvePosture 回落 cooperative（宁可多问）。
+  const readApprovalPolicy = (exec) => {
+    try {
+      const approval = ctx.get('approval')
+      const session = exec?.agent?.session
+      if (!approval || typeof approval.effectivePolicy !== 'function' || !session) return undefined
+      return approval.effectivePolicy(session)
+    } catch {
+      return undefined
+    }
+  }
+
+  // deterministic posture 下自动跑闸：复用 approve-auto-gate 的后台跑闸核心，
+  // 但由 pre-execute 直接触发（never 下 approval/request 不派发，方向 B 补手够不着）。
+  // 关键：不阻断工具调用、不 approve；失败原样红灯上报。
+  const runNeverPostureGate = (decision, root, exec) => {
+    // 安全评审 H1（与 autoGateOnApprove 同口径）：判定根 root 可能来自
+    // `workdir` / `git -C` 的显式覆盖，指向会话之外的任意目录。自动跑闸会执行
+    // 该目录 VERIFY.md 声明的脚本——等于用一次交付调用换来执行任意目录代码。
+    // 只允许在会话**自己的**目录跑；换过根就如实跳过、记日志。
+    const sessionRoot = sessionRootOf(exec)
+    if (typeof sessionRoot !== 'string' || sessionRoot === '' || root !== sessionRoot) {
+      autoLogger.warn(`never posture 跳过自动跑闸（root-override）：本次交付在 ${root}，`
+        + `不是本会话自己的目录 ${sessionRoot ?? '(未知)'}；不据此执行另一个目录里 VERIFY.md 声明的脚本。`)
+      return
+    }
+    const cli = resolveCliPath()
+    if (!cli) {
+      autoLogger.warn('never posture 自动跑闸跳过：找不到 dsh-gate CLI。')
+      return
+    }
+    let gates
+    try { gates = readGates(root, { nullIfAbsent: true }) } catch (error) {
+      autoLogger.warn('never posture 读 VERIFY.md 失败：' + (error?.message ?? error))
+      return
+    }
+    const plan = planAutoGate(gates, { stale: true })
+    if (plan === null) {
+      autoLogger.warn('never posture 无可自动跑的闸门（无 VERIFY.md 或零声明），跳过。')
+      return
+    }
+    // 后台执行，不 await、不阻断本次工具调用。
+    void (async () => {
+      try {
+        const result = await runCli(cli, { root, action: plan.action, args: plan.args, timeoutMs: autoVerifyTimeoutMs })
+        const exit = Number.isInteger(result?.exit) ? result.exit : 1
+        const detail = String(result?.stderr || result?.stdout || '').trim().split('\n').slice(-4).join(' | ')
+        if (exit === 0) {
+          autoLogger.info(`never posture 自动跑闸通过：${plan.gate}${detail ? '（' + detail + '）' : ''}`)
+        } else {
+          // 红灯原样上报：exit + stderr，判断权交回委托人，不自行判「不适用」。
+          autoLogger.warn(`【红灯】never posture 自动跑闸未通过：${plan.gate} exit ${exit}${detail ? ' | ' + detail : ''}`)
+        }
+      } catch (error) {
+        autoLogger.warn(`【红灯】never posture 自动跑闸异常：${error?.message ?? error}`)
+      }
+    })()
+  }
+
   const onPreExecute = async (exec, next) => {
     const root = resolveExecCwd(exec)
     // 方案层：本区在 agent/workflow.json（或全局默认 / 预设）里**声明**了哪些能力。
@@ -262,10 +324,30 @@ export function apply (ctx, config = {}) {
       verifyEnabled,
     })
     if (decision) {
-      // 方向 B：把「这次 ask 属于哪个区」记下来，供 approval/request 回调回连。
+      // 概念宪法 §1：按宿主审批策略决定 posture。never 下 ask 无放行路径，
+      // 改走 deterministic（自动跑闸）或 unsupported（放行+标记），绝不返回会被宿主
+      // 直接 reject 的 ask（R3：解除路径必须存在）。
+      const policy = readApprovalPolicy(exec)
+      const canAutoGate = autoVerifyOnApprove && typeof root === 'string' && root !== ''
+      const posture = resolvePosture({ policy, canAutoGate })
+      const adapted = adaptDecisionForPosture(decision, posture)
+
+      if (adapted.kind === 'auto-gate') {
+        // deterministic：后台自动跑闸，然后放行本次工具调用（不 approve、不阻断）。
+        runNeverPostureGate(adapted, root, exec)
+        return next()
+      }
+      if (adapted.kind === 'pass-flag') {
+        // unsupported：放行并如实标记，不假装验过。
+        autoLogger.info('never posture: ' + adapted.displayReason)
+        return next()
+      }
+
+      // cooperative：沿用原 ask + 方向 B 补手。
+      // 把「这次 ask 属于哪个区」记下来，供 approval/request 回调回连。
       // 只在**本插件真的要发 ask** 时登记——没发 ask 的调用不该有自动跑闸的资格。
       // callId 缺失（非常规会话）就记不下，回调侧会当作「不是我们的审批」跳过。
-      if (decision.kind === 'ask' && autoVerifyOnApprove) {
+      if (adapted.kind === 'ask' && autoVerifyOnApprove) {
         try {
           pendingAsks.remember(exec?.callId, {
             root,
@@ -278,7 +360,7 @@ export function apply (ctx, config = {}) {
           autoLogger.warn('登记审批关联失败（不影响 ask 本身）：' + (error?.message ?? error))
         }
       }
-      return decision
+      return adapted
     }
     // 不拥有决策：任何情况下都把裁决权交回流水线。
     return next()

@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 
 import {
   architectureState,
@@ -95,6 +96,26 @@ test('architectureState 透出派生阶段的 label（面板徽标要用，不�
   const arch = architectureState(root)
   assert.equal(arch.stage, 'S2')
   assert.equal(arch.label, '成长期')
+})
+
+test('architectureState：有近期合格 verdict 时阶段到 S3（生产调用方必须注入 recentVerdict）', () => {
+  // 回归锚点：deriveLifecycle 的 S3 只认 opts.recentVerdict，两个生产调用方
+  // （architectureState / services/architecture）若不注入，面板永远停在 S2，S3 成僵尸阶段。
+  makeSession(1)
+  writeProject()
+  const script = 'process.exit(0)\n'
+  mkdirSync(join(root, 'agent', 'gates'), { recursive: true })
+  writeFileSync(join(root, 'agent', 'gates', 'my-gate.mjs'), script, 'utf8')
+  writeFileSync(join(root, 'VERIFY.md'), '## 闸门\nmy-gate: agent/gates/my-gate.mjs\n', 'utf8')
+  const criteriaHash = createHash('sha256').update(script).digest('hex').slice(0, 16)
+  writeFileSync(join(root, 'agent', 'gate-approvals.json'),
+    JSON.stringify({ 'my-gate': { hash: criteriaHash, approvedAt: new Date().toISOString() } }))
+  mkdirSync(join(root, 'agent', 'verdicts'), { recursive: true })
+  writeFileSync(join(root, 'agent', 'verdicts', 'v.json'),
+    JSON.stringify({ gate: 'my-gate', criteriaHash, exit: 0, pass: true, startedAt: new Date().toISOString() }))
+  const arch = architectureState(root)
+  assert.equal(arch.stage, 'S3', '有近期合格 verdict 应到成熟期，不能停在 S2')
+  assert.equal(arch.label, '成熟期')
 })
 
 test('跑过一次会话即锁定（用户：进行第一次会话之后就无法更改）', () => {

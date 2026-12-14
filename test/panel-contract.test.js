@@ -288,3 +288,63 @@ test('arch 响应仍带只读标记和流水线视图；拿掉的卡片对应 ac
     assert.ok(route.includes(action), action)
   }
 })
+
+test('面板：人读文本用正文样式，代码文本（自由 JSON）单独保留等宽样式', () => {
+  // 给人读的 textarea（定位/联动/验收）跟随正文，不再是 11px 等宽代码字体。
+  assert.match(client, /\.govx-textarea \{[^}]*font: inherit; font-size: 13px; line-height: 1\.6/)
+  assert.equal(/\.govx-textarea \{[^}]*ui-monospace/.test(client), false)
+  // 确实要当代码看的自由 JSON 文本域，另套一个显式的 code 类保留等宽。
+  assert.match(client, /\.govx-textarea-code \{ font-family: ui-monospace, monospace; font-size: 11px/)
+  assert.match(client, /className: 'govx-textarea govx-textarea-code', value: state\.globalJson/)
+})
+
+test('面板：刷新配合成功后给可见反馈，数字不变也知道读过', () => {
+  assert.match(client, /coopRefreshedAt: null/)
+  assert.match(client, /coopRefreshedAt: ok \? Date\.now\(\) : s\.coopRefreshedAt/)
+  assert.match(client, /'刚刚读取 ' \+ new Date\(state\.coopRefreshedAt\)/)
+  assert.match(client, /className: 'govx-refresh-note'/)
+})
+
+test('面板：注入体检三处调用同源，不出现「同一判断写两遍」', () => {
+  // globalArch / archInfo / injections action 必须走同一个入口。
+  // 曾漏传 workspaces：面板（带各区）读 yes/heavy，injections action（只读全局）读 no/light，
+  // 同一个 injectionBoard() 给出相反结论 —— 正是 AGENTS.md 警示的判断分叉。
+  const bare = index.match(/injectionBoard\(\)/g) || []
+  assert.equal(bare.length, 0, '不得有无参 injectionBoard() 调用')
+  assert.equal((index.match(/injectionBoard\(/g) || []).length, 1, '只允许在唯一入口里构造一次')
+  assert.match(index, /const injectionSnapshot = \(\) => injectionBoard\(\{ workspaces: listWorkspaceRecords\(\) \}\)/)
+  assert.equal((index.match(/injectionSnapshot\(\)/g) || []).length, 3, '三处调用点都用同一入口')
+})
+
+test('面板：注入卡渲染「重复注入审查」与注入体量等级，只标等级不报数字', () => {
+  const card = client.slice(client.indexOf('const audit = injections.audit'), client.indexOf('// ------------------------------------------- 目录指纹'))
+  assert.match(card, /重复注入审查/)
+  assert.match(card, /const repeated = Array\.isArray\(audit\.repeated\)/)
+  assert.match(card, /auditVerdict === 'yes'/)
+  assert.match(card, /注入体量：' \+ budgetLabel/)
+  assert.match(card, /同时注入于：/)
+  // 只给等级映射，不出现可换算数字字段
+  assert.match(card, /light: '轻量', medium: '中等', heavy: '偏重'/)
+  assert.equal(card.includes('audit.budget.level +'), false)
+})
+
+test('面板：缓存命中卡只读展示百分比与等级，并挂进渲染列表', () => {
+  // 用户 m02234：命中率塌陷要能在面板看见。只给百分比与等级，不报 Token 数/账单。
+  const card = client.slice(client.indexOf('const cache = injections.cache'), client.indexOf('// ------------------------------------------- 目录指纹'))
+  assert.match(card, /上下文缓存命中（只读）/)
+  assert.match(card, /healthy: '命中良好', degraded: '命中偏低', broken: '命中塌陷', unknown: '无数据'/)
+  assert.match(card, /'平均 ' \+ cache\.avgHit \+ '%'/)
+  assert.match(card, /cache\.collapsed/)
+  assert.match(client, /^\s+cacheCard, +\/\/ 上下文缓存命中（只读）$/m)
+  // 不得把 Token 数/账单字段塞进这张卡
+  assert.equal(/cache\.[a-zA-Z]*[Tt]okens?\b/.test(card), false)
+  assert.equal(/账单|余额|额度/.test(card), false)
+})
+
+test('面板：成本卡「哪里在省成本」段也带注入体量/重复主题只读条目', () => {
+  const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
+  const sec = card.slice(card.indexOf('哪里在省成本'), card.indexOf('state.installPreview'))
+  assert.match(sec, /注入体量：' \+ budgetLabel/)
+  assert.match(sec, /auditVerdict === 'yes'/)
+  assert.match(sec, /只读等级，不报 Token 数/)
+})

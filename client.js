@@ -86,8 +86,10 @@ try {
 .govx-hint code, .govx-gate code { font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-input { flex: 1; min-width: 160px; font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-input:focus { outline: none; border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
-.govx-textarea { width: 100%; box-sizing: border-box; min-height: 190px; resize: vertical; font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.45; padding: 9px 10px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
+.govx-textarea { width: 100%; box-sizing: border-box; min-height: 190px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.6; padding: 9px 10px; border-radius: 8px; color: inherit; border: 1px solid var(--dsw-alias-border-l2, #34384a); background: var(--dsw-alias-bg-layer-2, #2b2e3b); }
 .govx-textarea:focus { outline: none; border-color: var(--dsw-alias-state-business-primary, #4a7dff); }
+.govx-textarea-code { font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.45; }
+.govx-refresh-note { color: var(--dsw-alias-state-success-primary, #3fa86a); font-size: 12px; white-space: nowrap; }
 .govx-split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
 .govx-wslist { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--dsw-alias-border-l2, #34384a); border-radius: 8px; background: var(--dsw-alias-bg-layer-3, #22242f); max-height: 620px; overflow-y: auto; }
 .govx-ws { appearance: none; cursor: pointer; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; }
@@ -266,6 +268,7 @@ try {
           // D-39：新增一条「本区自定义闸门」的小表单（通用闸门是只读的，不在这里改）。
           newGate: { name: '', script: '', pass: '' },
           coopDiag: null, coopSnippetId: '', coopSnippet: '', applyPreview: null, installPreview: null,
+          coopRefreshedAt: null,
           capability: null, capabilityError: null,
         })
 
@@ -484,11 +487,13 @@ try {
         const refreshCoop = React.useCallback(async () => {
           setState((s) => ({ ...s, busy: true, error: null }))
           const result = await callApiRaw('POST', { action: 'stitch-diagnose' })
+          const ok = result && result.ok === true
           setState((s) => ({
             ...s,
             busy: false,
-            coopDiag: result && result.ok === true ? result : s.coopDiag,
-            error: result && result.ok === true ? null : ((result && result.message) || '配合状态没读到'),
+            coopDiag: ok ? result : s.coopDiag,
+            coopRefreshedAt: ok ? Date.now() : s.coopRefreshedAt,
+            error: ok ? null : ((result && result.message) || '配合状态没读到'),
           }))
         }, [])
 
@@ -891,7 +896,7 @@ try {
             h('p', { className: 'govx-hint' }, '识别规则不在这段 JSON 里。保存后重新读取。'),
             state.globalJsonError ? h('div', { className: 'govx-err' }, 'JSON 解析失败：' + state.globalJsonError) : null,
             h('textarea', {
-              className: 'govx-textarea', value: state.globalJson, spellCheck: false,
+              className: 'govx-textarea govx-textarea-code', value: state.globalJson, spellCheck: false,
               onChange: (e) => editGlobalJson(e.target.value),
             })),
           h('div', { className: 'govx-row' },
@@ -934,6 +939,12 @@ try {
         const globalAgents = injections.globalAgents || {}
         const skills = Array.isArray(injections.skills) ? injections.skills : []
         const wsAgents = Array.isArray(injections.workspaces) ? injections.workspaces : []
+        const audit = injections.audit || {}
+        const repeated = Array.isArray(audit.repeated) ? audit.repeated : []
+        const auditVerdict = audit.verdict === 'yes' || audit.verdict === 'possible' ? audit.verdict : 'no'
+        const auditPartial = Number.isInteger(audit.partial) && audit.partial > 0 ? audit.partial : 0
+        const budgetLevel = audit.budget && audit.budget.level ? audit.budget.level : 'light'
+        const budgetLabel = { light: '轻量', medium: '中等', heavy: '偏重' }[budgetLevel] || '轻量'
         const injectionsCard = h('section', { className: 'govx-card' },
           h('div', { className: 'govx-row' },
             h('div', null,
@@ -945,6 +956,34 @@ try {
                   h('p', { className: 'govx-hint' }, injections.note))
                 : null),
             h('span', { className: 'govx-pill', 'data-on': 'true' }, '只读')),
+          // 重复注入审查 + 注入体量（只读，只标等级不报数字）
+          h('div', { className: 'govx-sec' },
+            h('p', { className: 'govx-kicker' }, '重复注入审查'),
+            h('div', { className: 'govx-row' },
+              h('span', {
+                className: 'govx-pill',
+                'data-warn': String(auditVerdict !== 'no'),
+              }, auditVerdict === 'yes' ? '有重复主题'
+                : (auditVerdict === 'possible' ? '可能有重复' : '未见重复')),
+              h('span', { className: 'govx-pill' }, '注入体量：' + budgetLabel)),
+            repeated.length === 0
+              ? h('p', { className: 'govx-hint' },
+                auditVerdict === 'possible'
+                  ? (auditPartial > 0
+                    ? '有 ' + auditPartial + ' 个源只读到开头（超长），没读到的部分无法排除重复；只报等级，不报 Token 数。'
+                    : '有注入源读不到，无法排除重复；只报等级，不报 Token 数。')
+                  : '各注入源没有命中重复主题。只报等级，不报 Token 数。')
+              : h('div', { className: 'govx-gates' },
+                auditPartial > 0
+                  ? h('p', { className: 'govx-hint' },
+                    '另有 ' + auditPartial + ' 个源只读到开头，可能还有未读到的重复。')
+                  : null,
+                repeated.map((r) =>
+                  h('div', { className: 'govx-cap', key: r.id },
+                    h('div', { className: 'govx-cap-head' },
+                      h('span', { className: 'govx-cap-title' }, r.label || r.id),
+                      h('span', { className: 'govx-pill', 'data-warn': 'true' }, '重复')),
+                    h('p', { className: 'govx-hint' }, '同时注入于：' + (r.sources || []).join('、')))))),
           h('div', { className: 'govx-cap' },
             h('div', { className: 'govx-cap-head' },
               h('span', { className: 'govx-cap-title' }, '全局 AGENTS.md'),
@@ -971,6 +1010,37 @@ try {
               title: w.agents && w.agents.preview ? w.agents.preview : (w.agents && w.agents.note) || w.path || '',
             },
             w.title + '：' + (w.agents && w.agents.present ? '有' : '无')))))
+        // 上下文缓存命中（只读，用户 m02234）：命中率塌陷要能在面板看见，不必翻 bili.log。
+        // 只给百分比与等级，不报 Token 数/账单，也不参与判定。
+        const cache = injections.cache || {}
+        const cacheGrade = ['healthy', 'degraded', 'broken'].includes(cache.grade) ? cache.grade : 'unknown'
+        const cacheLabel = { healthy: '命中良好', degraded: '命中偏低', broken: '命中塌陷', unknown: '无数据' }[cacheGrade]
+        const cacheCard = h('section', { className: 'govx-card' },
+          h('div', { className: 'govx-row' },
+            h('div', null,
+              h('div', { className: 'govx-label' }, '上下文缓存命中（只读）'),
+              h('p', { className: 'govx-hint' }, '最近若干次请求的命中率，取 bili 日志尾部；不参与任何判定。')),
+            h('span', {
+              className: 'govx-pill',
+              'data-on': String(cacheGrade === 'healthy'),
+              'data-warn': String(cacheGrade === 'broken' || cacheGrade === 'degraded'),
+            }, cacheLabel)),
+          Number.isInteger(cache.avgHit)
+            ? h('div', { className: 'govx-row' },
+              h('span', { className: 'govx-pill' }, '样本 ' + cache.samples + ' 次'
+                + (Number.isInteger(cache.coldStarts) && cache.coldStarts > 0
+                  ? '（含 ' + cache.coldStarts + ' 次冷启动，已剔除）' : '')),
+              h('span', { className: 'govx-pill' }, '平均 ' + cache.avgHit + '%'),
+              h('span', { className: 'govx-pill' }, '最差 ' + cache.worstHit + '%'))
+            : null,
+          h('p', { className: 'govx-hint' },
+            cacheGrade === 'unknown'
+              ? (cache.note || '没有读到缓存用量记录。')
+              : (cache.collapsed
+                ? 'cached 纹丝不动而 input 在涨——通常是一次覆盖了历史头部的压缩把前缀作废了。'
+                : '') + '健康线约 96–99%。'),
+          cache.source ? h('p', { className: 'govx-hint' }, '来源：' + cache.source) : null)
+
 
         // ------------------------------------------- 目录指纹（只读体检）
         const presetPicker = h('select', {
@@ -1248,6 +1318,9 @@ try {
         const readyCount = summary && typeof summary.ready === 'number' ? summary.ready : null
         const driftCount = diagLive && typeof diagLive.driftCount === 'number' ? diagLive.driftCount : null
         const coopRows = diagLive && Array.isArray(diagLive.diagnoses) ? diagLive.diagnoses : []
+        const refreshedLabel = state.coopRefreshedAt
+          ? '刚刚读取 ' + new Date(state.coopRefreshedAt).toLocaleTimeString('zh-CN', { hour12: false })
+          : null
         const coopCard = h('section', { className: 'govx-card', 'data-accent': true },
           h('div', { className: 'govx-row' },
             h('div', null,
@@ -1259,6 +1332,9 @@ try {
                 className: 'govx-btn', 'data-primary': true,
                 disabled: state.busy, onClick: refreshCoop,
               }, state.busy ? '读取中…' : '刷新配合'),
+              refreshedLabel
+                ? h('span', { className: 'govx-refresh-note' }, refreshedLabel)
+                : null,
               coopRows.some((row) => row.installed !== true && String(row.installCmd || '').indexOf('dsh plugin --profile web add ') === 0)
                 ? h('button', {
                   className: 'govx-btn',
@@ -1291,7 +1367,12 @@ try {
             h('p', { className: 'govx-kicker' }, '哪里在省成本'),
             h('div', { className: 'govx-label' }, '成本叠注入'),
             h('p', { className: 'govx-hint' },
-              '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。')),
+              '看已在位的插件会不会把上下文、Token 或配额叠进同一次会话。只写仓库里已有的省法，不报 Token 数、剩余额度或账单。'),
+            h('p', { className: 'govx-hint' },
+              '注入体量：' + budgetLabel + '；重复主题：'
+              + (auditVerdict === 'yes' ? '有' : (auditVerdict === 'possible' ? '可能有' : '未见'))
+              + (auditPartial > 0 ? '（有 ' + auditPartial + ' 个源只读到开头）' : '')
+              + '。只读等级，不报 Token 数。')),
           !diagLive
             ? null
             : ((diagLive.costOverlap && Array.isArray(diagLive.costOverlap.findings) && diagLive.costOverlap.findings.length > 0)
@@ -1527,6 +1608,7 @@ try {
           h('p', { className: 'govx-hint' }, '共享设施本机一份只读，每个项目只定 docs.method。'),
           rulesCard,        // 识别规则（内置只读，人类可读）
           injectionsCard,   // AGENTS.md / skills（只读）
+          cacheCard,        // 上下文缓存命中（只读）
           sharedCard,       // 共享设施（只读）
           pluginCard,       // 工作流插件（只读）
           lastCard,
