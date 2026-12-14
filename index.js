@@ -15,6 +15,12 @@
  *
  * 红线：waterfall 不拥有决策，必须 return next()；ask 只是「升级人审」。
  *
+ * 方向 B（2026-12-13 用户拍板）：用户点「同意」只放行那一次工具调用，ask 文案里
+ * 让人跑的 `dsh-gate init/gate` 宿主不会执行，于是没有新 verdict、6 小时窗口一过
+ * 又弹同一句 ask。插件因此再挂一个 `approval/request` 前置监听：**先让宿主裁决，
+ * 只在结果是 `allowed-once` 且确实是本插件自己发的那次 ask 时**，补跑一次
+ * `dsh-gate`（逻辑见 lib/approve-auto-gate.mjs）。跑闸结果绝不影响审批 outcome。
+ *
  * 单实例不变量（安全评审 H4）：热重载时宿主可能「先 apply 新实例、后 dispose 旧实例」，
  * 若用布尔锁直接 return，新实例不注册、旧实例随后被拆 → 钩子消失（fail-open）。
  * 这里改为：新 apply 先拆除任何既存实例，再注册；注册失败时清理半成品并复位。
@@ -22,6 +28,8 @@
 import { evaluateAsk } from './lib/policy.js'
 import { makeGovernanceRoute } from './lib/route.js'
 import { ACTIONS, resolveCliPath, runCli } from './lib/runner.mjs'
+import { autoGateOnApprove, createPendingAsks } from './lib/approve-auto-gate.mjs'
+import { VERDICT_MAX_AGE_MS, hasRecentPassingVerdict } from './lib/verdicts.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -105,6 +113,30 @@ export function apply (ctx, config = {}) {
     ? config.gateRoot
     : null
 
+  // 方向 B（0.13.0 行为变更）：审批同意后自动补跑一次闸。默认开；置 false 即回退成旧行为
+  // 「只放行工具调用、不跑闸」——循环弹出的问题会回来，但至少一个配置项就能关掉，
+  // 不用卸插件。
+  const autoVerifyOnApprove = config.autoVerifyOnApprove !== false
+  const autoVerifyTimeoutMs = Number.isFinite(config.autoVerifyTimeoutMs) && config.autoVerifyTimeoutMs > 0
+    ? Number(config.autoVerifyTimeoutMs)
+    : undefined
+  // `approval/request` 只带 { agent, toolName, callId }，不带工作区根；而跑闸必须知道
+  // 跑哪个区。根的来源只能是 pre-execute 阶段按宿主同口径解析的那个（上方 resolveExecCwd），
+  // 所以在这里留一张 callId → { root, toolName } 的短命关联表。
+  const pendingAsks = createPendingAsks()
+  const autoLogger = {
+    info (message) {
+      const msg = '[dsh-governance] ' + message
+      try { ctx.logger?.info?.(msg) } catch {}
+      console.log(msg)
+    },
+    warn (message) {
+      const msg = '[dsh-governance] ' + message
+      try { ctx.logger?.warn?.(msg) } catch {}
+      console.warn(msg)
+    },
+  }
+
   // 路由调用 runGate(action, args) 时不带 cwd（HTTP 层拿不到「哪个会话发的」）。
   // 安全评审 H1 要求：绝不能因此退回某个全局目录去跑脚本 —— 显式选了会话才给根。
   // 面板接线前，路由侧 gate 动作一律 exit 2 并提示用会话工具；暂不开放「跑脚本」这条路。
@@ -121,7 +153,14 @@ export function apply (ctx, config = {}) {
    *  2. 若这次调用自带 `workdir`，绝对路径直接用它；相对路径按宿主同口径拼到会话根上。
    * 拿不到就返回 undefined（调用方据此跳过判定，宁可漏问不误伤）。
    */
-  const resolveExecCwd = (exec) => {
+  /**
+   * 会话**自己的**目录（活投影 → header.cwd），不含 `workdir` / `git -C` 的改写。
+   *
+   * 安全评审 H1：审批 `allowed-once` 只授权「这一次工具调用」。自动跑闸要按本区
+   * VERIFY.md 执行脚本，就必须只落在会话自己的区；`workdir` / `git -C` 把判定根
+   * 换到别的目录时，那条路径的内容不能成为被执行对象。
+   */
+  const sessionRootOf = (exec) => {
     let cwd
     const session = exec?.agent?.session
     // 宿主 ctx 是 Proxy：**未在 inject 里声明**的服务读一次就抛
@@ -150,7 +189,16 @@ export function apply (ctx, config = {}) {
       const meta = exec?.agent?.session?.header?.cwd
       if (typeof meta === 'string' && meta !== '') cwd = meta
     }
-    if (typeof cwd !== 'string' || cwd === '') return undefined
+    return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
+  }
+
+  /**
+   * `tools/pre-execute` 判定用的根：会话根 + `workdir` / `git -C` 的显式覆盖。
+   * 拿不到就返回 undefined（调用方据此跳过判定，宁可漏问不误伤）。
+   */
+  const resolveExecCwd = (exec) => {
+    const cwd = sessionRootOf(exec)
+    if (cwd === undefined) return undefined
 
     const workdir = exec?.arguments?.workdir
     if (typeof workdir === 'string' && workdir !== '') {
@@ -213,9 +261,68 @@ export function apply (ctx, config = {}) {
       root,
       verifyEnabled,
     })
-    if (decision) return decision
+    if (decision) {
+      // 方向 B：把「这次 ask 属于哪个区」记下来，供 approval/request 回调回连。
+      // 只在**本插件真的要发 ask** 时登记——没发 ask 的调用不该有自动跑闸的资格。
+      // callId 缺失（非常规会话）就记不下，回调侧会当作「不是我们的审批」跳过。
+      if (decision.kind === 'ask' && autoVerifyOnApprove) {
+        try {
+          pendingAsks.remember(exec?.callId, {
+            root,
+            // 安全评审 H1/M1：跑闸只认会话自己的目录，且必须由同一个 agent 取回。
+            sessionRoot: sessionRootOf(exec),
+            toolName: exec?.name,
+            owner: exec?.agent,
+          })
+        } catch (error) {
+          autoLogger.warn('登记审批关联失败（不影响 ask 本身）：' + (error?.message ?? error))
+        }
+      }
+      return decision
+    }
     // 不拥有决策：任何情况下都把裁决权交回流水线。
     return next()
+  }
+
+  /**
+   * 审批结果的**事后补手**（方向 B，2026-12-13 用户拍板）。
+   *
+   * 宿主 `user-approval` 用 waterfall 派发 `approval/request`，所以这里 `prepend: true`
+   * 挂最外层：先 `await next()` 拿宿主真实裁决（不抢先、不改写、不替用户做决定），
+   * 再只对「本插件自己发的那次 ask 且被 allowed-once 批准」补跑一次闸。
+   *
+   * 红线：**无论跑闸成功、失败、超时还是抛错，都原样返回宿主的 outcome**。
+   * 自动跑闸是补手，不是审批的一部分；它绝不能把用户的「同意」变成拒绝，
+   * 也不能因为它自己出错就阻断那次工具调用。
+   */
+  const onApprovalRequest = async (request, next) => {
+    const outcome = await next()
+    // 安全评审 M2：**不阻塞**裁决。闸门最长可跑 2 分钟，若在这里 await，工具调用会被
+    // 挂住，宿主取消信号还会与它竞速，把 allowed-once 变成 cancelled。补手放后台跑，
+    // 结果只进日志；裁决立即原样返回。
+    if (outcome === 'allowed-once' && autoVerifyOnApprove) {
+      const fire = () => autoGateOnApprove({
+        request,
+        outcome,
+        owner: request?.agent,
+        pending: pendingAsks,
+        cli: resolveCliPath(),
+        runCli,
+        readGates,
+        // 6 小时内已有合格 verdict 就不重跑（评审 M3）；窗口与 ask 判定同一份常量。
+        hasFreshVerdict: (root) => hasRecentPassingVerdict(root, Date.now(), VERDICT_MAX_AGE_MS),
+        logger: autoLogger,
+        ...autoVerifyTimeoutMs === undefined ? {} : { timeoutMs: autoVerifyTimeoutMs },
+      })
+      try {
+        void fire().catch((error) => {
+          autoLogger.warn('审批后自动跑闸异常（审批结果不受影响）：' + (error?.message ?? error))
+        })
+      } catch (error) {
+        autoLogger.warn('审批后自动跑闸启动失败（审批结果不受影响）：' + (error?.message ?? error))
+      }
+    }
+    return outcome
   }
 
   /**
@@ -303,8 +410,15 @@ export function apply (ctx, config = {}) {
     }
   }
 
+  /**
+   * 注入体检的唯一入口。三处调用（globalArch / archInfo / injections action）必须同源：
+   * 漏传 workspaces 会只读全局 AGENTS.md，把「有重复」读成「没重复」，等于同一判断写两遍且两遍不一致。
+   */
+  const injectionSnapshot = () => injectionBoard({ workspaces: listWorkspaceRecords() })
+
   let disposePre = null
   let disposeRoute = null
+  let disposeApproval = null
 
   try {
     disposePre = ctx.on('tools/pre-execute', onPreExecute)
@@ -312,6 +426,18 @@ export function apply (ctx, config = {}) {
     // 钩子都挂不上就彻底不装，避免「面板能开、实际没生效」的假象。
     console.warn('[dsh-governance] 挂载 tools/pre-execute 失败，插件未生效：' + (error?.message ?? error))
     throw error
+  }
+
+  // 方向 B：审批结果的补手。prepend 让它成为 waterfall 最外层——先拿到宿主裁决，
+  // 再决定要不要补跑闸。挂载失败不算致命：退化成 0.13.0 的旧行为（只提醒不跑闸），
+  // 而不是让整个插件不生效。
+  if (autoVerifyOnApprove) {
+    try {
+      disposeApproval = ctx.on('approval/request', onApprovalRequest, { prepend: true })
+    } catch (error) {
+      disposeApproval = null
+      autoLogger.warn('挂载 approval/request 失败，自动跑闸不生效（交付 ask 照常提醒）：' + (error?.message ?? error))
+    }
   }
 
   // webServer 是可选能力：不声明 inject（未声明时直接读 ctx.webServer 会抛
@@ -446,7 +572,7 @@ export function apply (ctx, config = {}) {
           name: g.name, script: g.script, why: g.why || '', pass: g.pass || '',
         })),
         // 全局注入：AGENTS.md / skills / 各区 AGENTS.md 的只读体检（m02544 第 4 点）。
-        injections: injectionBoard({ workspaces: listWorkspaceRecords() }),
+        injections: injectionSnapshot(),
       }
     },
 
@@ -547,7 +673,9 @@ export function apply (ctx, config = {}) {
       return approveDeclaredGate(base, gateName, { confirm })
     },
     async injections () {
-      return { ok: true, items: injectionBoard() }
+      // 与 globalArch/archInfo 走同一个入口：漏传 workspaces 会让同一次审计得出相反结论
+      // （只读全局 AGENTS.md → no/light；带上各区 → yes/heavy），这是「同一判断写两遍」。
+      return { ok: true, items: injectionSnapshot() }
     },
     async pipelineStatus (workspaceId) {
       const base = resolveWorkspaceRoot(workspaceId) || gateRoot
@@ -714,7 +842,7 @@ export function apply (ctx, config = {}) {
         selected: selected ? { id: selected.id, title: selected.title, arch: selected.arch } : null,
         globalArch: { present: globalArch.present, display: archDisplayPath(), cooperation: globalArch.cooperation, stitch: globalArch.stitch, gatePasses: globalArch.gatePasses, fingerprints: globalArch.fingerprints, note: globalArch.note },
         commonGates: DEFAULT_GATES.map((g) => ({ name: g.name, script: g.script, why: g.why || '', pass: g.pass || '' })),
-        injections: injectionBoard({ workspaces: listWorkspaceRecords() }),
+        injections: injectionSnapshot(),
         fingerprint: fp,
         stitch: auditStitchStatus(),
         stitchDiagnose: (() => {
@@ -908,14 +1036,18 @@ export function apply (ctx, config = {}) {
     console.warn(msg)
   }
 
-  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled}（插件配合 + 交付前验证，只 ask 不自动拒绝）`)
+  console.log(`[dsh-governance] v${VERSION} mounted ask=${enabled} autoGate=${autoVerifyOnApprove}（插件配合 + 交付前验证，只 ask 不自动拒绝）`)
 
   const dispose = () => {
     try { disposePre?.() } catch {}
+    try { disposeApproval?.() } catch {}
     try { disposeRoute?.() } catch {}
     try { disposeDeferred?.dispose?.() } catch {}
     try { disposeDeferred?.() } catch {}
+    // 关联表随实例一起清：热重载不该把旧实例认下的 ask 留给新实例去跑闸。
+    try { pendingAsks.clear() } catch {}
     disposePre = null
+    disposeApproval = null
     disposeRoute = null
     disposeDeferred = null
     if (active && active.dispose === dispose) active = null

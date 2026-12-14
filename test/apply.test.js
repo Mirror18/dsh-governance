@@ -4,10 +4,17 @@ import assert from 'node:assert/strict'
 import { apply, resetHostState } from '../index.js'
 
 function makeCtx () {
-  const state = { pre: [], warnings: [], info: [] }
+  const state = { pre: [], approvals: [], warnings: [], info: [] }
   return {
     state,
-    on (event, fn) {
+    on (event, fn, options) {
+      // 方向 B：插件除 tools/pre-execute 外还挂 approval/request（prepend）。
+      // 两个事件分开记，pre 的条数断言才不会被审批钩子污染。
+      if (event === 'approval/request') {
+        const entry = { fn, options }
+        state.approvals.push(entry)
+        return () => { state.approvals = state.approvals.filter((p) => p !== entry) }
+      }
       if (event !== 'tools/pre-execute') throw new Error('unexpected event ' + event)
       state.pre.push(fn)
       return () => { state.pre = state.pre.filter((p) => p !== fn) }

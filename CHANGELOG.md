@@ -1,3 +1,55 @@
+## 审批同意后自动补跑一次闸：修「点同意也照样循环弹 init/gate」（2026-12-13，版本仍是 0.13.0）
+
+行为变更（用户 m00001「依旧会提醒 dsh-gate init 并且同意后，依旧没得执行，因为下次 git 操作的时候依旧会出现」；m00366 选定方向 B）：修一个**死循环**而不是换文案。根因在宿主 `@deepseek-ai/dsh-tools/lib/pipeline.js`：`serviceAsk` 把审批结果 `allowed-once` 一对一映射成 `{ kind: 'allow' }`，只放行**那一次**工具调用；插件 ask 里让人跑的 `dsh-gate init` / `dsh-gate gate` 宿主一个字都不会执行。于是没有新 verdict，`lib/verdicts.js` 的 6 小时窗口一过，下次 `git commit` 又弹同一句 ask——「同意」被误当成「已经跑过闸」。
+- 新模块 `lib/approve-auto-gate.mjs`（纯逻辑 + 注入依赖，可测）：`createPendingAsks`（callId + agent 身份双绑定的短命关联表，TTL 5 分钟 / 上限 64 / 取走即删 / 撞键不覆盖）、`planAutoGate`（零闸门或无 VERIFY.md → `null`，不假装跑过；有闸门 → VERIFY.md 声明顺序第一条，窗口过期时才 `--force`）、`extractVerdictPath`、`autoGateOnApprove`。判定仍全部委托 CLI（插件只 spawn，不实现闸门）。
+- `index.js` 新增第 2 个钩子 `approval/request`（`prepend: true` 挂最外层，才能看到宿主**真实**裁决）：先 `await next()`，仅在 `outcome === 'allowed-once'` 且命中本插件自己那次 ask 时，**在后台**补跑 `dsh-gate`；闸门绿灯后再用相对路径重放 `dsh-gate verify`。裁决立即原样返回，跑闸结果绝不改变 outcome——红灯/超时/spawn 失败一律只记日志。
+- 六条硬边界（各有测试）：①只在 `allowed-once` 跑，`rejected/cancelled/unavailable` 一律不跑；②只跑本插件自己发起的 ask（`callId` + 发起审批的 agent 对象**双重**绑定），别人的审批、别的会话撞同一个 `callId` 都不碰；③只在会话**自己的**目录跑，`workdir` / `git -C` 换过根一律跳过；④6 小时内已有合格 verdict 就不重跑；⑤没有 VERIFY.md 时绝不自动 `init`；⑥异常不冒泡、不把「同意」变成「拒绝」。
+- 安全评审（无上下文 subagent 只读审读审批路径）修掉四个**本改动引入**的问题：
+  - **H1 任意目录执行闸门脚本**：`allowed-once` 只授权那一次工具调用，但原实现会按判定根（可被模型用 `workdir` / `git -C` 换到任意目录）执行该目录 VERIFY.md 声明的 Node 脚本，且先于被批准的动作。改为只在会话自己的活投影根（`workingDirectory.get(session)` → `header.cwd`）执行，换根即跳过并记日志；审批文案也不再暗示跨目录授权。
+  - **M1 跨会话借用/覆盖**：`callId` 由模型/提供商给（缺省 `call-<index>` 可预测），而根级未打 scope tag 的监听会收到所有会话的审批。关联表改为 `callId + agent` 身份双绑定：撞键拒绝覆盖，身份不符不取走。
+  - **M2 审批被挂住**：原实现 `await` 闸门（最长 2×120s），期间 `approval/decided` 不落账，宿主取消信号还会与它竞速把 `allowed-once` 变成 `cancelled`。改为后台补跑、裁决立即返回。
+  - **M3 `--force` 无脑绕过当日去重**：自动路径不再无条件 `--force`；6 小时内已有合格 verdict 直接跳过，只在窗口确已过期时才 `--force`（否则 CLI 当日去重会让补跑永远无效）。
+  - **M4 自动 init 在任意目录写骨架**：删除自动 `init` 分支，没有 VERIFY.md 时只记日志交回人决定。
+- **披露一个既有缺陷（本轮未修，评审 H2）**：`agent/gate-approvals.json` 与 verdict 都在工作区内，agent 自己写一份即可让 `evaluateVerify` 的 6 小时窗口静音。修它需把审批记录移出工作区并加签名，属跨模块设计变更，另行处理。本轮改动没有加重它。
+- 配置回退：`autoVerifyOnApprove: false`（cordis.patch 插件 config）即完全不挂审批钩子；`autoVerifyTimeoutMs` 可调后台超时（默认 120s，与 CLI 侧闸门上限对齐）。
+- 测试：新建 `test/approve-auto-gate.test.js`（34 条：纯函数、TTL/cap、身份绑定、全部 reason 分支、与 `apply()` 接线含 prepend/dispose/关闭回退/next 抛错/不阻塞/换根不执行）；`test/apply.test.js`、`test/apply-route.test.js` 的严格 mock 改为分开记 `approval/request`。`npm test` **441 pass / 0 fail**（基线 394）。
+- 已知边界（如实记录，不假装治好）：本区完全没有 VERIFY.md 时不再自动 `init`，ask 会继续出现——这是正确行为（本区确实没声明「什么算通过」）；要根治得人工跑 `dsh-gate init` 并在本区 VERIFY.md 里写闸门。
+
+## 注入去重与成本体检：治理环两张卡增只读审查（2026-12-13，版本仍是 0.13.0）
+
+行为变更（用户 m00001「每次开会话…上下文注入…是否有重复注入…成本是否合适」）：用户拍板改 src 提权重装重启 + 增强现有两张卡（不新建视图），沿用「只标等级、不报 Token 数/额度/账单」口径。
+- `lib/injections.js` 新增纯函数 `auditRepeated(sources)`（导出）与内部 `boundedText`：只读、有界（每源 8KB）、零写盘，用固定主题锚点（三层分工 / 交付验证 / 测试闸门 / 重启纪律 / 记忆隔离）检测「同主题落在≥2个每会话注入源」，诚实三态 verdict（已抓到重复=yes；无重复但证据不全=possible；全可读且干净=no），注入体量按合计字节分 light/medium/heavy 三档。`injectionBoard()` 返回值加 `audit`；skills 只取 frontmatter 不参与重复判定以避免误报。仍不参与 evaluateAsk / verdict / gate。
+- `client.js` 注入卡加「重复注入审查」子段（verdict 徽标 + 重复主题列表 + 注入体量等级）；成本卡「哪里在省成本」段加「注入体量 / 重复主题」只读条目。
+- 判断分叉修复（live 取证发现，非设计预期）：`injections` action 原先调无参 `injectionBoard()`，只读全局 AGENTS.md；而面板两处（globalArch / archInfo）传了 `listWorkspaceRecords()`。同一进程两个入口给出相反结论——action 侧 `verdict=no / light / readBytes 7038`，面板侧 `verdict=yes / heavy / readBytes 65832`。收敛为唯一入口 `injectionSnapshot()`，三处调用同源；`panel-contract.test.js` 加断言锁死「不得出现无参 injectionBoard()、只允许构造一次、三处调用同源」。
+- 安全评审（无上下文 subagent 只读审读路径）结论：路径可控/遍历、回传文件原文、回流判定授权三项 CLEAN；另修掉两个诚实性缺陷：
+  - **同名工作区读错文件**（评审 finding，可复现）：原按 `title` 反查台账取原始路径，title 重名时永远命中第一条——第一个区的 AGENTS.md 被读两次、第二个根本没读，重复结论是假的。改为直接遍历台账记录取 `raw.path`（与 `readWorkspaceAgents` 共用 `MAX_WORKSPACES` 上界），不再二次 `find`。
+  - **截断当干净**：每源只读前 8KB，锚点落在 8KB 之后时原实现报确定 `no`（「没读到」冒充「没有」）。`boundedText` 改返回 `{text, truncated}`，`auditRepeated` 新增 `partial` 计数：有截断源且未抓到重复 → `possible`，面板写明「有 N 个源只读到开头」。
+- 测试：新建 `test/injection-audit.test.js`（10 条：三态 / yes 优先 / 分档 / 截断 / 同名工作区各读各的文件 / 8KB 后锚点；后两条用临时 `DSH_HOME` 隔离真实文件，不碰本机 `~/.dsh`）；`test/panel-contract.test.js` 增 UI 与同源契约断言。`npm test` **432 pass / 0 fail**。
+- 本机实测（两入口一致）：全局 AGENTS.md + 4 个工作区 AGENTS.md 在 5 类主题上重复，verdict=yes，体量 heavy，readBytes 65832，partial 5（有 5 个源超过 8KB 只读到开头，已按 possible 口径标注）。结论直给用户的问题——**确有重复注入，且体量已到偏重档**。
+
+## 治理「可能叠上」：读真实证据收敛为确定三态（2026-12-13，版本仍是 0.13.0）
+
+补记（用户 m02210「dsh-context 的 System Prompt 前后缀 可能叠上」）：最后一条 `dsh-context-prefix` 也由 `possible` 转 `no`。取证链——Settings 对插件 config 的编辑由 config-editor 写回 profile 的 `cordis.patch.yml`（非内存值），而该文件可读且没有 `dsh-context`/`context` 的 `systemPromptPrefix`/`systemPromptSuffix` 键；`dsh --profile web --dump-config` 的 dsh-context 块只有 id/name 无 config 覆盖；运行服务无 `--patch` 覆盖层。故生效值是 schema 默认空串，dsh-context 注入空内容，确定未叠上。这推翻了此前无上下文安全评审 finding #3「值可能只在内存、落盘看不到」的假设（finding #3 对当时证据成立，但持久化路径查实后不再适用）。`contextOverlapFromAffixes` 增加 readable 三态：源不可读→possible、可读无前后缀键→no、读到非空正文→yes。`readContextAffixes` 返回 `readable`。至此 6 条全部确定：6 no / 0 possible。`npm test` 394/394/0；判据改为 6 no / 0 possible 并对旧进程先验证 FAIL，dsh-dev 重装 + 延时重启后 verdict PASS @22:20:40，live 实测 6 no / 0 possible。
+
+行为变更（用户 m01379「将可能叠上给转换为确定的结果」）：原先三条 `possible` 是面板没去读证据，不是真在叠。改为真读来源、读到判 yes/no、读不到才保留 possible（诚实三态，不编造结论）。
+- `outside-recs.js` 新增 `readHotMemory(options)`：只读 `~/.mnemon/runtime/{MEMORY.md,USER.md}`（`MNEMON_HOME` 可覆盖、`options.hotMemory` 可注入），拒符号链接、限 512 KiB；文件不存在=空文本（确定 no），在但读不到=unreadable（保留 possible）。新增 `hotMemoryHas(text,kind)` 用结构标记判断计划全文 / 原文摘录是否被并行灌进热记忆。
+- `dsh-context-prefix` 经无上下文安全评审（finding #3）纠正：前后缀正文可由 dsh-context 设置页的内存值提供，落盘配置看不到，「这里没读到」不等于「没有叠」。保持 `possible` 并写明内存值不可核实，不冒充绿色「未叠上」。`contextOverlapFromAffixes` 维持原诚实口径。
+- `stitch-sync.js` 的 `assessCostOverlap` 加第 4 参 `options` 并接入热记忆；`plan-and-memory` / `squeeze-memory` 不再硬编码 `possible`；`diagnosePluginAlignment` 透传 `options`；`stitch-install.js` 默认读真实文件。
+- 测试 `npm test` 395 pass / 0 fail；注入用例覆盖三条的 yes/no/possible 三态；口径文本仍不写 Token 数/数字。live `diagnosePluginAlignment()` 由 3 no/3 possible 收敛到 4 no/2 possible（`plan-and-memory`、`squeeze-memory` 读热记忆转 no；`billion-context-stack`、`modsearch-quota` 前一轮已转 no；`dsh-context-prefix` 因内存值不可核实保留 possible）。
+
+## 面板：「刷新配合」可见反馈 + 人读文本样式（2026-12-13，版本仍是 0.13.0）
+
+行为变更（用户 m00948「刷新配合没有用处……文本显示和编辑，都是适合人来做的样式」）：全审计确认 15 个 action 后端全有实现、onClick 全有 handler，无死按钮；问题是刷新后数字不变时用户看不到变化。
+- `client.js`：`refreshCoop` 成功记 `coopRefreshedAt`，按钮旁渲染「刚刚读取 HH:MM:SS」；`.govx-textarea` 由 11px 等宽代码字体改为 `font:inherit`/13px/1.6 人读样式，新增 `.govx-textarea-code` 只给「高级：自由 JSON」域保留等宽。`test/panel-contract.test.js` 加 2 条契约断言。纯前端展示与交互反馈，不碰后端判定 / action / 权限。
+
+## 修复成本叠注入的两处「只读一层配置源」误报（2026-12-13，版本仍是 0.13.0）
+
+行为变更：`assessCostOverlap`（`lib/services/stitch-sync.js`）原只扫 profile 的 `cordis.patch.yml`，而 `compaction-basic.config.auto=false` 与 `@liustack/modsearch` 的 `web.config.fetchProvider=http` 实际写在插件 bundle 层（`node_modules/*/dsh.bundle.patch.yml` / `cordis.patch.yml`）且嵌在 `config:` 下，于是两项从本应「未叠上」被误降级成「可能叠上」——与上一轮 synergy-detector「读错源/键名过期」同类。
+- 新增 `loadBundleConfigs`（`lib/services/outside-recs.js`）：按包 `package.json` 的 `dsh.bundle.patch` 声明定位 patch，只读、拒绝对路径与 `..` 上跳、限 512 KiB、拒符号链接。
+- `readAcross` 跨 profile + bundle 两层依次查找，`readPathNested` 兼容顶层与 `config.` 嵌套；`diagnosePluginAlignment` 与安装预览 `overlapFor` 均接入 bundle 配置。
+- 回归测试 `test/stitch-ecosystem.test.js` 一条（先失败后修）：嵌套 `config.auto` / `config.fetchProvider` 必须读到并判 `no`。
+- `npm test` 391 pass / 0 fail。live `diagnosePluginAlignment()` 由 1 no/5 possible 变为 3 no/3 possible（billion-context-stack、modsearch-quota 转 no）。
+
 ## 治理环生命周期派生状态机 S0–S3（2026-12-13，版本仍是 0.13.0）
 
 行为变更（2026-12-13 用户拍板 m00545「派生 / 按推荐来 / 全做」）：

@@ -10,10 +10,16 @@ import { apply, resetHostState } from '../index.js'
 // 是唯一人审开关。这些用例改为验收：GET 状态、路由注册/热重载、新动作的守卫。
 
 function makeCtx () {
-  const state = { pre: [], warnings: [], info: [], routes: [] }
+  const state = { pre: [], approvals: [], warnings: [], info: [], routes: [] }
   return {
     state,
-    on (event, fn) {
+    on (event, fn, options) {
+      // 方向 B：另挂 approval/request（prepend）；与 pre 分开记，避免污染 count 断言。
+      if (event === 'approval/request') {
+        const entry = { fn, options }
+        state.approvals.push(entry)
+        return () => { state.approvals = state.approvals.filter((p) => p !== entry) }
+      }
       if (event !== 'tools/pre-execute') throw new Error('unexpected event ' + event)
       state.pre.push(fn)
       return () => { state.pre = state.pre.filter((p) => p !== fn) }
@@ -195,7 +201,13 @@ test('H3/H4: 宿主直读 ctx.webServer 抛 inject 错误时，改走 reflect.ge
   const webServer = { register (route) { registered.push(route); return () => {} } }
   const ctx = {
     state: { pre: [], warnings: [], info: [] },
-    on (event, fn) { this.state.pre.push(fn); return () => { this.state.pre = this.state.pre.filter((p) => p !== fn) } },
+    on (event, fn, options) {
+      // 方向 B：approval/request 与 pre-execute 分开记，count 断言只数 pre。
+      const bucket = event === 'approval/request' ? (this.state.approvals ??= []) : this.state.pre
+      const entry = event === 'approval/request' ? { fn, options } : fn
+      bucket.push(entry)
+      return () => { const i = bucket.indexOf(entry); if (i >= 0) bucket.splice(i, 1) }
+    },
     reflect: { get (name, strict) { return name === 'webServer' ? webServer : undefined } },
     logger: { info (m) { ctx.state.info.push(m) }, warn (m) { ctx.state.warnings.push(m) } },
   }
@@ -225,7 +237,13 @@ test('I-37: webServer 在 apply 之后才提供时，延迟注入仍挂上面板
   }
   const ctx = {
     state: { pre: [], warnings: [], info: [] },
-    on (event, fn) { this.state.pre.push(fn); return () => { this.state.pre = this.state.pre.filter((p) => p !== fn) } },
+    on (event, fn, options) {
+      // 方向 B：approval/request 与 pre-execute 分开记，count 断言只数 pre。
+      const bucket = event === 'approval/request' ? (this.state.approvals ??= []) : this.state.pre
+      const entry = event === 'approval/request' ? { fn, options } : fn
+      bucket.push(entry)
+      return () => { const i = bucket.indexOf(entry); if (i >= 0) bucket.splice(i, 1) }
+    },
     reflect: { get () { return undefined } }, // 服务此时还不存在
     inject (deps, cb) {
       deferred.push({ deps, cb })
