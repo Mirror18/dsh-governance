@@ -39,6 +39,14 @@ test('声明方法 vs 目录指纹不符 → method drift，fix 是 arch-dispatc
   assert.equal(d.actual, 'kcs')
 })
 
+test('freeform 声明 + 目录推断出具体方法 → 不算偏移（正常演进，不报噪声）', () => {
+  const r = buildBaselineReport({ workspaces: [ws({
+    method: 'freeform',
+    signals: { mismatch: true, pending: 0, red: 0, declared: 'freeform', inferred: 'code-as-truth' },
+  })] })
+  assert.equal(r.drift.filter((x) => x.kind === 'method').length, 0, 'freeform 不该报方法偏移')
+})
+
 test('待审闸门 → gate drift，fix 是 gate-approve', () => {
   const r = buildBaselineReport({ workspaces: [ws({ signals: { mismatch: false, pending: 2, red: 0 } })] })
   const d = r.drift.find((x) => x.kind === 'gate')
