@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolvePosture, adaptDecisionForPosture, POSTURES } from '../lib/posture.js'
+import { resolvePosture, adaptDecisionForPosture, POSTURES, POSTURE_INFO } from '../lib/posture.js'
 
 // ---------------------------------------------------------------- resolvePosture
 
@@ -66,4 +66,17 @@ test('adaptDecisionForPosture: unsupported 下 ask 变 pass-flag，带标记不�
 test('adaptDecisionForPosture: 三种 posture 输出 kind 互不相同', () => {
   const kinds = POSTURES.map((p) => adaptDecisionForPosture(ask, p).kind)
   assert.equal(new Set(kinds).size, 3)
+})
+
+test('POSTURE_INFO: 三态齐全，每态带 label/behavior/rule', () => {
+  assert.deepEqual(Object.keys(POSTURE_INFO).sort(), [...POSTURES].sort())
+  for (const p of POSTURES) {
+    const info = POSTURE_INFO[p]
+    assert.ok(info && info.label && info.behavior && info.rule, p)
+  }
+})
+
+test('POSTURE_INFO: deterministic R2 不自签、unsupported R3 不假装验过', () => {
+  assert.match(POSTURE_INFO.deterministic.rule, /不自签|不 approve/)
+  assert.match(POSTURE_INFO.unsupported.rule, /不假装验过|不假装/)
 })

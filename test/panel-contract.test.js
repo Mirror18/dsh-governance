@@ -66,8 +66,14 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   assert.equal(gview.includes('costCard'), false)
   assert.match(gview, /coopCard/)
   assert.match(gview, /globalCard/)
-  assert.ok(gview.indexOf('coopCard') < gview.indexOf('globalCard'))
-  assert.ok(gview.indexOf('globalCard') < gview.indexOf('pluginCard'))
+  assert.ok(gview.indexOf('northStar') < gview.indexOf('postureCard'))
+  assert.ok(gview.indexOf('postureCard') < gview.indexOf('coopCard'))
+  assert.ok(gview.indexOf('coopCard') < gview.indexOf('guardMatrix'))
+  assert.ok(gview.indexOf('guardMatrix') < gview.indexOf('globalCard'))
+  // 低权重诊断（能力地图/插件清单/缓存等）收进溯源匣，数据不删
+  assert.match(gview, /traceBox/)
+  assert.match(client, /const traceBox = h\('details'/)
+  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
   const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
   assert.match(card, /插件配合/)
   assert.match(card, /summary\.ready/)
@@ -101,16 +107,15 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   }
 })
 
-test('面板：打开就看见三条业务，配合卡里再分成这三段', () => {
+test('面板：打开就看见四区导览，配合卡保留三段业务', () => {
   const page = client.slice(client.lastIndexOf("return h('div', { className: 'govx-page' }"))
-  for (const line of ['这些插件怎么配合', '人怎么管理这套配合', '哪里在省成本']) {
+  for (const line of ['定盘星 · 基线对齐', '人与关口 · 谁来拍板', '各安其位 · 全景护栏']) {
     assert.match(page, new RegExp(line))
   }
   const lead = page.slice(page.indexOf("className: 'govx-lead'"), page.indexOf('isGlobal'))
-  for (const line of ['这些插件怎么配合', '人怎么管理这套配合', '哪里在省成本']) {
+  for (const line of ['定盘星 · 基线对齐', '人与关口 · 谁来拍板', '各安其位 · 全景护栏']) {
     assert.match(lead, new RegExp(line))
   }
-  assert.match(lead, /会叠上、可能叠上、未叠上/)
   const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
   assert.match(card, /这些插件怎么配合/)
   assert.match(card, /人怎么管理这套配合/)
@@ -158,16 +163,18 @@ test('面板：能力地图是全局视图的只读附属卡，三问齐全、�
   for (const q of ['① DSH 已内置', '② 插件可提供', '③ 最终需要']) {
     assert.match(client, new RegExp(q))
   }
-  const card = client.slice(client.indexOf('const capabilityCard'), client.indexOf('const globalView'))
+  const card = client.slice(client.indexOf('const capabilityCard'), client.indexOf('// ============================================================ 信息架构重排'))
   // 只读：卡内没有写动作、没有 workflow.json 写入、没有按区开关
   assert.equal(card.includes('action:'), false)
   assert.equal(card.includes('workspaceId'), false)
   assert.equal(card.includes('disabled:'), false)
   assert.match(card, /不写任何文件/)
   assert.match(card, /不按区开关插件/)
-  // 全局视图里排在插件配合之后
+  // 能力地图收进溯源匣（数据不删），不再占主视图一级位置
   const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
-  assert.ok(gview.indexOf('coopCard') < gview.indexOf('capabilityCard'))
+  assert.ok(gview.indexOf('traceBox') > 0)
+  assert.match(client, /const traceBox = h\('details'/)
+  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
 })
 
 test('面板入口叫治理环，第一张卡仍是插件配合', () => {
@@ -335,7 +342,8 @@ test('面板：缓存命中卡只读展示百分比与等级，并挂进渲染�
   assert.match(card, /healthy: '命中良好', degraded: '命中偏低', broken: '命中塌陷', unknown: '无数据'/)
   assert.match(card, /'平均 ' \+ cache\.avgHit \+ '%'/)
   assert.match(card, /cache\.collapsed/)
-  assert.match(client, /^\s+cacheCard, +\/\/ 上下文缓存命中（只读）$/m)
+  // 缓存卡收进溯源匣（数据不删、降视觉权重）
+  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
   // 不得把 Token 数/账单字段塞进这张卡
   assert.equal(/cache\.[a-zA-Z]*[Tt]okens?\b/.test(card), false)
   assert.equal(/账单|余额|额度/.test(card), false)

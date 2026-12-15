@@ -26,7 +26,7 @@
  * 这里改为：新 apply 先拆除任何既存实例，再注册；注册失败时清理半成品并复位。
  */
 import { evaluateAsk } from './lib/policy.js'
-import { resolvePosture, adaptDecisionForPosture } from './lib/posture.js'
+import { resolvePosture, adaptDecisionForPosture, POSTURE_INFO } from './lib/posture.js'
 import { makeGovernanceRoute } from './lib/route.js'
 import { ACTIONS, resolveCliPath, runCli } from './lib/runner.mjs'
 import { autoGateOnApprove, createPendingAsks, planAutoGate } from './lib/approve-auto-gate.mjs'
@@ -41,6 +41,7 @@ import { DOC_METHODS, DEFAULT_GATES, checkDocs, checkShared, readPresets, readPr
 import { architectureState, scaffoldEntry, validateNewWorkspacePath } from './lib/architecture.js'
 import { pluginBoard } from './lib/plugins.js'
 import { buildCapabilityMap } from './lib/capability-map.js'
+import { buildBaselineReport } from './lib/baseline.js'
 import { buildReorgTask, canApplyArchitecture, canDispatch, resolveTaskboardWorkspace } from './lib/arch-board.js'
 import { readGlobalArch, writeGlobalArch, archDisplayPath } from './lib/global-arch.js'
 import { fingerprint } from './lib/fingerprint.js'
@@ -251,6 +252,18 @@ export function apply (ctx, config = {}) {
       const session = exec?.agent?.session
       if (!approval || typeof approval.effectivePolicy !== 'function' || !session) return undefined
       return approval.effectivePolicy(session)
+    } catch {
+      return undefined
+    }
+  }
+
+  // 面板「人与关口」只读展示用：宿主审批服务的配置默认策略（HTTP 无 session，
+  // 不能用需要 session 的 effectivePolicy）。只读一个配置字符串，不裁决、不改写。
+  const readConfiguredApprovalPolicy = () => {
+    try {
+      const approval = ctx.get('approval')
+      const policy = approval && approval.config && approval.config.policy
+      return typeof policy === 'string' && policy !== '' ? policy : undefined
     } catch {
       return undefined
     }
@@ -909,12 +922,27 @@ export function apply (ctx, config = {}) {
         try { verdictRecords = readVerdictRecords(base) } catch { verdictRecords = [] }
         try { reflowText = readReflowText(base) } catch { reflowText = '' }
       }
+      // 基线对齐（面板「定盘星」核心）：把已算好的各区事实 + 插件配合诊断，
+      // 交给纯函数比对出 drift[]。不新增路由/读盘/跑脚本；对齐按钮复用既有动作。
+      let stitchDiag = null
+      try { stitchDiag = diagnosePluginAlignment() } catch { stitchDiag = null }
+      const alignment = buildBaselineReport({
+        workspaces,
+        diagnoses: stitchDiag && Array.isArray(stitchDiag.diagnoses) ? stitchDiag.diagnoses : [],
+      })
       return {
         ok: true,
         root: base,
         shared,
         plugins,
         gateInfo,
+        alignment,
+        // 「人与关口」：三 posture 的人读口径 + 宿主配置默认策略（只读展示，不参与判定）。
+        approval: {
+          configuredPolicy: readConfiguredApprovalPolicy() || null,
+          postures: POSTURE_INFO,
+          constitution: 'docs/解释/治理环概念宪法-2026-12-14.md',
+        },
         pipeline,
         latestVerdicts: latestVerdictByGate(verdictRecords),
         pipelineView: pipelineLineStages(pipeline, verdictRecords, reflowText),
@@ -927,11 +955,8 @@ export function apply (ctx, config = {}) {
         injections: injectionSnapshot(),
         fingerprint: fp,
         stitch: auditStitchStatus(),
-        stitchDiagnose: (() => {
-          try { return diagnosePluginAlignment() } catch (err) {
-            return { ok: false, message: err.message }
-          }
-        })(),
+        // 与 alignment 同源：同一份诊断算一次，避免两处调用得出不同结论（判断分叉）。
+        stitchDiagnose: stitchDiag || { ok: false, message: '插件配合诊断读取失败' },
         memoryStatus: base ? getWorkspaceMemoryStatus(base) : null,
       }
     },

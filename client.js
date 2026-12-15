@@ -1599,27 +1599,136 @@ try {
                 : null,
               h('p', { className: 'govx-hint' }, '盘点底稿：' + cap.source)))
 
+        // ============================================================ 信息架构重排（2026-12-15）
+        // 四区不是四张平铺卡，而是回答治理环的四个真问题。数据全部来自既有接口，
+        // 对齐动作全部复用既有 handler——不新增后端写/跑脚本能力，判据来自文件（见 lib/baseline.js）。
+
+        // UI 侧 fix 白名单（与后端 lib/baseline.js 的 FIX_ACTIONS 同口径），先声明避免 TDZ。
+        const FIX_ACTIONS_UI = ['arch-apply', 'arch-dispatch', 'gate-approve', 'gate', 'stitch-diagnose']
+
+        // ---- 定盘星：治理环是什么 + 基线对齐（drift 驱动）+ 新环境一键搭建 ----
+        const alignment = info.alignment || {}
+        const drift = Array.isArray(alignment.drift) ? alignment.drift : []
+        const alignSummary = alignment.summary || {}
+        // 对齐 = 定位到能处理这件事的地方，不替人拍板：批准（人审）与跑闸（执行）
+        // 仍由人在对应工作区里点。避免在全局视图对非当前区误触动作（旧 state.selected 闭包）。
+        const alignFix = (d) => {
+          const fix = d.fix || {}
+          const wid = fix.workspaceId
+          const target = wid ? (workspaces.find((w) => w.id === wid || w.title === wid) || null) : null
+          if (fix.action === 'stitch-diagnose') {
+            refreshCoop()
+            return
+          }
+          if (target) {
+            select(target.title)
+            if (fix.action === 'arch-apply') {
+              setState((s) => ({ ...s, preset: s.preset || (Array.isArray(info.presets) && info.presets[0] ? info.presets[0].name : '') }))
+            }
+          }
+        }
+        const severityPill = (sev) => h('span', {
+          className: 'govx-pill',
+          'data-bad': String(sev === 'bad'),
+          'data-warn': String(sev === 'warn'),
+          'data-on': String(sev === 'info'),
+        }, sev === 'bad' ? '红灯' : (sev === 'warn' ? '偏移' : '待办'))
+        const northStar = h('section', { className: 'govx-card', 'data-accent': true },
+          h('div', { className: 'govx-row' },
+            h('div', null,
+              h('div', { className: 'govx-label' }, '定盘星 · 治理环是什么'),
+              h('p', { className: 'govx-hint' },
+                '把纪律焊进程序，让低智模型也跑不歪。判定在 CLI（dsh-gate），触发在插件（只读 + posture），执行在 agent（bash）。'
+                + '一条规则问「模型不配合会怎样」——停摆/红灯才算结构强制。')),
+            h('span', { className: 'govx-pill', 'data-on': String(drift.length === 0) },
+              drift.length === 0 ? '对齐' : ((alignSummary.total || drift.length) + ' 处待对齐'))),
+          h('details', { className: 'govx-details' },
+            h('summary', null, '新环境：一键搭起这套护栏'),
+            h('p', { className: 'govx-hint' },
+              '在左侧选一个未搭建的工作区（S0），选预设搭一次骨架。判据来自各区文件，不写死在面板里。')),
+          h('div', { className: 'govx-label govx-sec' }, '基线对齐 · 当前偏离（数据驱动）'),
+          drift.length === 0
+            ? h('p', { className: 'govx-hint' }, '各区护栏与基线一致，没有需要对齐的偏移。')
+            : h('div', { className: 'govx-gates' }, drift.map((d) =>
+              h('div', { className: 'govx-cap', key: d.id },
+                h('div', { className: 'govx-cap-head' },
+                  h('span', { className: 'govx-cap-title' }, d.title || d.id),
+                  severityPill(d.severity)),
+                h('p', { className: 'govx-hint' }, '基线：' + (d.baseline || '—')),
+                h('p', { className: 'govx-hint' }, '实况：' + (d.actual || '—')),
+                h('p', { className: 'govx-hint' }, '锚点：' + (d.anchor || '—')),
+                d.fix && d.fix.action && FIX_ACTIONS_UI.indexOf(d.fix.action) >= 0
+                  ? h('button', {
+                    className: 'govx-btn', 'data-primary': d.severity === 'bad', disabled: state.busy,
+                    onClick: () => alignFix(d),
+                  }, d.fix.label || '去对齐')
+                  : null))),
+          h('p', { className: 'govx-hint' }, alignment.source || ''))
+
+        // ---- 人与关口：审批姿态 + 谁来拍板 ----
+        const approval = info.approval || {}
+        const postureRows = approval.postures || {}
+        const postureOrder = ['cooperative', 'deterministic', 'unsupported']
+        const postureCard = h('section', { className: 'govx-card' },
+          h('div', { className: 'govx-row' },
+            h('div', null,
+              h('div', { className: 'govx-label' }, '人与关口 · 谁来拍板'),
+              h('p', { className: 'govx-hint' },
+                '交付动作（commit / 移 in_review / 执行报告）由人把关；never 策略下 ask 无放行路径，'
+                + '治理环按 posture 改成自动跑闸或如实标记，绝不制造死锁。')),
+            h('span', { className: 'govx-pill' },
+              '宿主默认策略：' + (approval.configuredPolicy || '未读到'))),
+          h('div', { className: 'govx-gates' }, postureOrder.map((key) => {
+            const p = postureRows[key] || {}
+            return h('details', { className: 'govx-details', key },
+              h('summary', null, (p.label || key)),
+              h('p', { className: 'govx-hint' }, p.behavior || '—'),
+              h('p', { className: 'govx-hint' }, p.rule || '—'))
+          })),
+          h('p', { className: 'govx-hint' }, '当前会话实际姿态还取决于本区 VERIFY.md 与近 6 小时 verdict。'),
+          h('p', { className: 'govx-hint' }, '口径底稿：', h('code', null,
+            approval.constitution || 'docs/解释/治理环概念宪法-2026-12-14.md')))
+
+        // ---- 全景护栏图：每区一行的矩阵 ----
+        const guardMatrix = h('section', { className: 'govx-card' },
+          h('div', { className: 'govx-row' },
+            h('div', null,
+              h('div', { className: 'govx-label' }, '全景护栏图 · 各区到哪一步'),
+              h('p', { className: 'govx-hint' }, '一行一个工作区：阶段 / 方法 / 闸门 / 待审 / 红灯。点行进入该区详情。')),
+            h('span', { className: 'govx-pill' }, workspaces.length + ' 区')),
+          h('div', { className: 'govx-fp' }, workspaces.map((w) => {
+            const s = (w && w.signals) || {}
+            const st = (w && w.arch) || {}
+            return h('button', {
+              key: w.id, className: 'govx-ws',
+              'data-active': String(!isGlobal && w.title === selected),
+              disabled: w.present === false, onClick: () => select(w.title),
+            },
+              h('span', { className: 'govx-ws-name' },
+                w.title + ' · ' + (st.stage || 'S0') + (st.locked ? ' 已锁定' : ' 未搭建')),
+              h('span', { className: 'govx-ws-meta' },
+                (w.methodLabel || w.method || '未定方法')
+                + ' · 待审 ' + (s.pending || 0)
+                + ' · 红灯 ' + (s.red || 0)
+                + (s.mismatch ? ' · 方法偏移' : '')))
+          })))
+
+        // ---- 溯源匣：把低权重诊断收拢，不删数据 ----
+        const traceBox = h('details', { className: 'govx-details' },
+          h('summary', null, '溯源匣 · 能力地图静态目录 / 识别规则 / 全局注入 / 缓存 / 共享设施与插件清单'),
+          capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard)
+
         const globalView = h('div', { className: 'govx-gates' },
-          coopCard,         // 主线：插件配合 + 成本口径
-          capabilityCard,   // 附属能力：三问能力地图（只读）
-          h('p', { className: 'govx-kicker' }, '写下给各区看的说明'),
-          globalCard,       // 说明文字：定位 / 联动 / 验收，JSON 在高级入口
-          h('p', { className: 'govx-kicker' }, '约束怎么划'),
-          h('p', { className: 'govx-hint' }, '共享设施本机一份只读，每个项目只定 docs.method。'),
-          rulesCard,        // 识别规则（内置只读，人类可读）
-          injectionsCard,   // AGENTS.md / skills（只读）
-          cacheCard,        // 上下文缓存命中（只读）
-          sharedCard,       // 共享设施（只读）
-          pluginCard,       // 工作流插件（只读）
+          northStar,        // 定盘星：定位 + 基线对齐 + 新环境搭建
+          postureCard,      // 人与关口：审批姿态（待审闸门具体项在工作区视图与人审横幅里）
+          coopCard,         // 各安其位：插件配合主线 + 冲突检测
+          guardMatrix,      // 全景护栏图：每区一行矩阵
+          globalCard,       // 全局说明（可编辑，保留治理能力）
           lastCard,
-          h('section', { className: 'govx-card' },
-            h('div', { className: 'govx-row' },
-              h('div', null,
-                h('div', { className: 'govx-label' }, '判定分层'),
-                h('p', { className: 'govx-hint' },
-                  '判定层 CLI 在自己的进程里跑脚本，插件只 spawn 与弹 ask，agent 在 bash 里调用。'
-                  + '跑闸仍只由 dsh-gate 做，不在宿主进程里再跑一遍。')),
-              h('span', { className: 'govx-pill' }, 'CLI: ' + (gateInfo.cli || '—')))))
+          traceBox,         // 溯源匣：低权重诊断收拢
+          h('p', { className: 'govx-hint' },
+            '判定层 CLI: ' + (gateInfo.cli || '—')
+            + '。跑闸仍只由 dsh-gate 做，不在宿主进程里再跑一遍。'))
 
         const sig = (chosen && chosen.signals) || {}
         const pendingCount = gateInfo && gateInfo.ok === true ? pending.length : (sig.pending || 0)
@@ -1692,17 +1801,17 @@ try {
                 '版本 ' + (status.version || '?') + ' · 人审归宿主')),
             h('div', { className: 'govx-lead' },
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '这些插件怎么配合'),
-                h('p', { className: 'govx-hint' }, '每个插件贡献一条能力，交给下一个插件。同一件事只让一个插件做。')),
+                h('p', { className: 'govx-kicker' }, '定盘星 · 基线对齐'),
+                h('p', { className: 'govx-hint' }, '做事越久越会偏。把声明基线与实际护栏逐项比对，偏了就点「对齐」。')),
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '人怎么管理这套配合'),
-                h('p', { className: 'govx-hint' }, '写入推荐配置、安装缺失插件、批准闸门，都是先准备，再由人确认。打开面板不会写入。')),
+                h('p', { className: 'govx-kicker' }, '人与关口 · 谁来拍板'),
+                h('p', { className: 'govx-hint' }, '写入配置、安装插件、批准闸门，都先准备再由人确认。打开面板不会写入。')),
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '哪里在省成本'),
-                h('p', { className: 'govx-hint' }, '省的是上下文、Token 和配额。成本叠注入只标会叠上、可能叠上、未叠上。'))),
+                h('p', { className: 'govx-kicker' }, '各安其位 · 全景护栏'),
+                h('p', { className: 'govx-hint' }, '同一件事只让一个插件做。孤儿、多主人、缺位都能被发现；每区护栏一屏可见。'))),
             h('p', { className: 'govx-sub' },
               isGlobal
-                ? '现在看的是全机配合。共享设施本机一份只读，每个项目只定自己的文档方法。'
+                ? '四区导览：定盘星（基线对齐）· 人与关口（审批姿态）· 各安其位（插件配合）· 全景护栏图（各区矩阵）。低权重诊断收在溯源匣。'
                 : '现在看的是这一区。未锁定可首次搭建，锁定后只派发整理任务。待审闸门在下面点「确认批准」。'),
             h('details', { className: 'govx-details' },
               h('summary', null, '共享设施为什么不在各区里改'),
