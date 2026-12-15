@@ -1435,7 +1435,7 @@ try {
               }
               const canApply = Array.isArray(d.configs) && d.configs.some((c) => c && c.writable === true)
               const preview = state.applyPreview && state.applyPreview.pluginId === d.id ? state.applyPreview : null
-              return h('div', { className: 'govx-cap', key: d.id },
+              return h('div', { className: 'govx-cap', key: d.id, id: 'govx-coop-' + d.id },
                 h('div', { className: 'govx-cap-head' },
                   h('span', { className: 'govx-cap-title' }, d.title || d.id),
                   h('span', {
@@ -1563,6 +1563,16 @@ try {
                 + (r.adjust && r.adjust !== '原样' ? ' · ' + r.adjust : '')
                 + (r.disabled ? ' · 已停用' : ''))))
             : h('p', { className: 'govx-hint' }, '本域暂无在位的流程插件（静态目录见下）。'))
+        // 缺口项「定位」：纯 DOM 滚动到「插件配合」卡里对应插件行，不写入、不调后端。
+        // 配合行带 id='govx-coop-<插件名>'（见下方 coopRows 渲染）。
+        const locateCoop = (targetId) => {
+          if (!targetId || typeof document === 'undefined') return
+          const el = document.getElementById('govx-coop-' + targetId)
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        }
+        const gapKindLabel = { conflict: '多主人', missing: '能力缺位', unmodeled: '未建模' }
         const capabilityCard = h('section', { className: 'govx-card', 'data-accent': true },
           h('p', { className: 'govx-kicker' }, '主线第 ① 步 · 盘能力 / 定工作流'),
           h('div', { className: 'govx-label' }, '能力地图：三问盘点'),
@@ -1592,6 +1602,24 @@ try {
                   h('p', { className: 'govx-hint' }, p.projectType || '—'),
                   h('p', { className: 'govx-hint' }, (p.method || '—') + (p.entry ? ' · ' + p.entry : ''))))),
               h('p', { className: 'govx-hint' }, cap.needed.conclusion || ''),
+              // 实时缺口段：逐项列出，点「定位」滚到插件配合卡对应行（纯 DOM，不写入）。
+              h('p', { className: 'govx-kicker' },
+                '能力缺口 · ' + (cap.needed.gap || 0) + ' 处（' + (cap.needed.gapBasis || '') + '）'),
+              Array.isArray(cap.needed.gaps) && cap.needed.gaps.length > 0
+                ? h('div', { className: 'govx-gates' }, cap.needed.gaps.map((g, i) =>
+                  h('div', { className: 'govx-cap', key: (g.kind || 'gap') + '-' + i },
+                    h('div', { className: 'govx-cap-head' },
+                      h('span', { className: 'govx-pill', 'data-warn': 'true' }, gapKindLabel[g.kind] || g.kind || '缺口'),
+                      h('span', { className: 'govx-cap-title' }, g.title || '—')),
+                    h('p', { className: 'govx-hint' }, g.detail || ''),
+                    g.targetId
+                      ? h('button', {
+                        className: 'govx-btn',
+                        onClick: () => locateCoop(g.targetId),
+                      }, '定位到配合行')
+                      : null)))
+                : h('p', { className: 'govx-hint' },
+                  (Array.isArray(cap.needed.gaps) ? '当前无缺口；' : '未探测；') + '口径见上。'),
               Array.isArray(cap.shared) && cap.shared.length > 0
                 ? h('div', null,
                   h('p', { className: 'govx-kicker' }, '共享设施（进程级，各区共用）'),

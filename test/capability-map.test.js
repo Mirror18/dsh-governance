@@ -13,6 +13,7 @@ import {
   CAPABILITY_MAP_SOURCE,
   buildCapabilityMap,
   projectTypeOf,
+  analyzeCapabilityGap,
 } from '../lib/capability-map.js'
 
 test('内置六组是稳定的静态盘点，含模块与作用', () => {
@@ -111,13 +112,49 @@ test('buildCapabilityMap：预设按 projectType 合成，锚点优先', () => {
   assert.equal(map.needed.presets[1].method, 'code-as-truth')
 })
 
+// ---- 方案二无上下文安全评审回归锚点：先红后绿 ----
+test('S1：diagnoses 为空但 plugins 非空（诊断源失败）不得把在位插件误报成未建模，也不得标实时判定', () => {
+  // 触发：index.js catch 把 diagnoses 置 []，但 profile 仍有工作流插件。
+  // 期望：缺诊断数据时保守不判（unmodeled 空、dataAvailable 依赖 diagnoses），不制造"10 处缺口"假象。
+  const plugins = { workflowPlugins: [
+    { name: 'dsh-bws', role: '凭证', disabled: false },
+    { name: 'dsh-taskboard', role: '派发', disabled: false },
+  ], others: [] }
+  const g = analyzeCapabilityGap({ diagnoses: [], plugins })
+  assert.deepEqual(g.unmodeled, [], '无 diagnoses 时不得把所有在位插件误报成未建模')
+  assert.equal(g.dataAvailable, false, '诊断源失败时 dataAvailable 应为 false，不冒充有数据')
+  // buildCapabilityMap 同口径：gapBasis/conclusion 都不能说"实时判定"
+  const map = buildCapabilityMap({ diagnoses: [], plugins })
+  assert.equal(map.needed.gap, 0)
+  assert.doesNotMatch(map.needed.gapBasis, /实时判定/)
+  assert.doesNotMatch(map.needed.conclusion, /实时判定/)
+})
+
+test('S2：hasDiagnoses 但 dataAvailable=false 时 gapBasis 与 conclusion 口径一致（不冒出"无需新装"肯定判断）', () => {
+  const map = buildCapabilityMap({ diagnoses: [], plugins: {} })
+  assert.match(map.needed.gapBasis, /未探测/)
+  assert.doesNotMatch(map.needed.conclusion, /无需新装|已覆盖/)
+  assert.match(map.needed.conclusion, /未探测|未注入/)
+})
+
+test('S3：多主人判据认 capabilityKey / 归一 capability，同能力不同自然句也能归并', () => {
+  // 真实 blueprint 的 capability 是各不相同的自然句：靠显式 capabilityKey 归一，不能只按字节分组。
+  const diagnoses = [
+    diag('plug-a', { capability: '跨会话记忆：热记忆注入', capabilityKey: 'memory' }),
+    diag('plug-b', { capability: '记忆容器与检索（另一种表述）', capabilityKey: 'memory' }),
+  ]
+  const g = analyzeCapabilityGap({ diagnoses, plugins: {} })
+  assert.equal(g.conflicts.length, 1, '同 capabilityKey 的多个 sole 应归为多主人')
+  assert.deepEqual(g.conflicts[0].owners.sort(), ['plug-a', 'plug-b'])
+})
+
 // ---- 无上下文安全评审 F1/F2/F3 的回归锚点：先红后绿 ----
-test('F1：结论是带日期的盘点快照，不冒充实时缺口、明确以插件配合卡为准', () => {
+test('F1：未注入 diagnoses 时结论如实标未探测，不冒充实时缺口、明确以插件配合卡为准', () => {
   const map = buildCapabilityMap()
-  assert.match(map.needed.conclusion, /盘点快照/)
+  assert.match(map.needed.conclusion, /未探测/)
   assert.match(map.needed.conclusion, /插件配合/)
-  assert.doesNotMatch(map.needed.conclusion, /^缺口 = 0/)
-  assert.match(map.needed.gapBasis || '', /快照/)
+  assert.doesNotMatch(map.needed.conclusion, /实时判定|无需新装/)
+  assert.match(map.needed.gapBasis || '', /未探测|快照/)
 })
 
 test('F2：perWorkspace 跟随注入的权威值，不硬编码', () => {
@@ -148,6 +185,97 @@ test('F3：检索角色的插件归到 B5 检索与工具，不是 B1', () => {
   assert.equal(b1.installed.some((r) => r.name === 'dsh-plugin-rea'), false)
   assert.equal(b5.installed.some((r) => r.name === 'dsh-plugin-rea'), true)
   assert.equal(b1.installed.some((r) => r.name === 'dsh-mnemon'), true)
+})
+
+// ---- 方案二：实时缺口判定（宪法 §2）——测试先行 ----
+// diagnoses 项形状：{ id, installed, capability, handoff:{plugin,gap}, cost:{sole}, role }
+const diag = (id, extra = {}) => ({
+  id,
+  installed: true,
+  capability: 'cap:' + id,
+  handoff: { plugin: 'dsh-governance', gap: '' },
+  cost: { sole: id + ' 独占' },
+  role: '',
+  ...extra,
+})
+
+test('analyzeCapabilityGap：无数据时 dataAvailable=false，不冒充 0 缺口', () => {
+  const g = analyzeCapabilityGap({ diagnoses: [], plugins: {} })
+  assert.equal(g.dataAvailable, false)
+  assert.equal(g.total, 0)
+  assert.deepEqual(g.conflicts, [])
+  assert.deepEqual(g.missing, [])
+  assert.deepEqual(g.unmodeled, [])
+})
+
+test('analyzeCapabilityGap：多主人——同一能力两个 sole 在位 → conflict（declared）', () => {
+  const diagnoses = [
+    diag(' plug-a', { capability: '联网检索', cost: { sole: '联网只由 A 做' } }),
+    diag('plug-b', { capability: '联网检索', cost: { sole: '联网只由 B 做' } }),
+  ].map((d) => ({ ...d, id: d.id.trim() }))
+  const g = analyzeCapabilityGap({ diagnoses, plugins: {} })
+  assert.equal(g.dataAvailable, true)
+  assert.equal(g.conflicts.length, 1)
+  assert.deepEqual(g.conflicts[0].owners.sort(), ['plug-a', 'plug-b'])
+  assert.equal(g.conflicts[0].inferred, undefined, 'conflict 是 declared 事实，不标 inferred')
+})
+
+test('analyzeCapabilityGap：能力缺位——handoff 目标不在位 → missing（declared）', () => {
+  const diagnoses = [
+    diag('modsearch', { capability: '联网取证', handoff: { plugin: 'dsh-squeeze', gap: '长文交出去' } }),
+  ]
+  // 在位全集只给 modsearch：squeeze 不在位
+  const g = analyzeCapabilityGap({ diagnoses, plugins: { workflowPlugins: [], others: [] } })
+  assert.equal(g.missing.length, 1)
+  assert.equal(g.missing[0].from, 'modsearch')
+  assert.equal(g.missing[0].missingOwner, 'dsh-squeeze')
+  assert.equal(g.missing[0].gap, '长文交出去')
+})
+
+test('analyzeCapabilityGap：handoff 目标在 others 里也算在位（不误报缺位）', () => {
+  const diagnoses = [
+    diag('modsearch', { handoff: { plugin: 'dsh-squeeze', gap: '' } }),
+  ]
+  const plugins = { workflowPlugins: [], others: [{ name: 'dsh-squeeze', disabled: false, role: null }] }
+  const g = analyzeCapabilityGap({ diagnoses, plugins })
+  assert.equal(g.missing.length, 0, 'squeeze 在 others 里已装，不算缺位')
+})
+
+test('analyzeCapabilityGap：孤儿——在位 workflowPlugin 无能力声明且非交接目标 → unmodeled（inferred）', () => {
+  // mnemon 声明了 handoff→dsh-governance，所以 governance 是交接目标、不是孤儿；bws 两者都不是 → 孤儿。
+  const diagnoses = [diag('dsh-mnemon', { handoff: { plugin: 'dsh-governance', gap: '' } })]
+  const plugins = { workflowPlugins: [{ name: 'dsh-bws', role: '凭证', disabled: false }, { name: 'dsh-governance', role: '约束', disabled: false }], others: [] }
+  const g = analyzeCapabilityGap({ diagnoses, plugins })
+  const names = g.unmodeled.map((u) => u.id)
+  assert.ok(names.includes('dsh-bws'))
+  // dsh-governance 是多条 handoff 的目标，不该当孤儿
+  assert.ok(!names.includes('dsh-governance'))
+  assert.equal(g.unmodeled.find((u) => u.id === 'dsh-bws').inferred, true)
+})
+
+test('analyzeCapabilityGap：停用的 workflowPlugin 不算在位、不算孤儿', () => {
+  const plugins = { workflowPlugins: [{ name: 'dsh-plugin-rea', role: '检索', disabled: true }], others: [] }
+  const g = analyzeCapabilityGap({ diagnoses: [], plugins })
+  assert.ok(!g.unmodeled.some((u) => u.id === 'dsh-plugin-rea'))
+})
+
+test('analyzeCapabilityGap：纯函数，不改注入对象', () => {
+  const diagnoses = [diag('a')]
+  const plugins = { workflowPlugins: [{ name: 'x', role: '凭证', disabled: false }], others: [] }
+  const a = JSON.stringify({ diagnoses, plugins })
+  analyzeCapabilityGap({ diagnoses, plugins })
+  assert.equal(JSON.stringify({ diagnoses, plugins }), a)
+})
+
+test('buildCapabilityMap：注入 diagnoses 时 needed 带实时 gap，未声明回退快照口径', () => {
+  const diagnoses = [diag('modsearch', { handoff: { plugin: 'dsh-squeeze', gap: '长文' } })]
+  const map = buildCapabilityMap({ diagnoses, plugins: { workflowPlugins: [], others: [] } })
+  assert.ok(map.needed.gap > 0)
+  assert.match(map.needed.gapBasis, /实时/)
+  assert.ok(Array.isArray(map.needed.gaps))
+  const bare = buildCapabilityMap()
+  assert.equal(bare.needed.gap, 0)
+  assert.match(bare.needed.gapBasis, /未探测|快照/)
 })
 
 test('buildCapabilityMap：纯函数，不改注入对象', () => {

@@ -966,10 +966,14 @@ export function apply (ctx, config = {}) {
      * 复用已读好的数据源快照，不写盘、不 spawn、不读凭证，也不引入按区开关（宿主是进程级）。
      */
     async capabilityInfo () {
+      // 与 archInfo 的 stitchDiag / 面板「插件配合」卡同源：同一次 diagnose 的口径，避免判断分叉。
+      let diagnoses = []
+      try { diagnoses = diagnosePluginAlignment().diagnoses || [] } catch { diagnoses = [] }
       return buildCapabilityMap({
         plugins: pluginBoard(),
         presets: readPresets(),
         shared: checkShared(),
+        diagnoses,
       })
     },
 

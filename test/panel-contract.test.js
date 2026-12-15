@@ -183,6 +183,23 @@ test('面板：能力地图是全局视图的只读附属卡，三问齐全、�
   assert.match(client, /主线第 ① 步 · 盘能力 \/ 定工作流/)
 })
 
+test('面板：能力缺口逐项渲染可点「定位」，纯 DOM 不写入；配合行带锚点', () => {
+  // 缺口段：读 cap.needed.gaps（扁平整项），按 kind 上徽标，targetId 才出「定位」按钮。
+  assert.match(client, /能力缺口 · ' \+ \(cap\.needed\.gap \|\| 0\)/)
+  assert.match(client, /Array\.isArray\(cap\.needed\.gaps\) && cap\.needed\.gaps\.length > 0/)
+  assert.match(client, /gapKindLabel = \{ conflict: '多主人', missing: '能力缺位', unmodeled: '未建模' \}/)
+  assert.match(client, /onClick: \(\) => locateCoop\(g\.targetId\)/)
+  assert.match(client, /'定位到配合行'/)
+  // 定位只用 getElementById + scrollIntoView，不写文件、不发 action、不 eval。
+  const loc = client.slice(client.indexOf('const locateCoop'), client.indexOf('const gapKindLabel'))
+  assert.match(loc, /document\.getElementById\('govx-coop-' \+ targetId\)/)
+  assert.match(loc, /scrollIntoView/)
+  assert.equal(loc.includes('action:'), false)
+  assert.equal(loc.includes('innerHTML'), false)
+  // 配合行有对应锚点，供「定位」滚到。
+  assert.match(client, /id: 'govx-coop-' \+ d\.id/)
+})
+
 test('面板入口叫治理环，插件配合卡在位', () => {
   assert.equal((client.match(/label: \(\) => '治理环'/g) || []).length, 2)
   assert.match(client, /govx-h2' \}, '治理环'/)

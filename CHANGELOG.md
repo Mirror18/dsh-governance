@@ -1,3 +1,12 @@
+## 能力地图 gap 实时判定（方案二 / 宪法 §2，2026-12-15，版本仍是 0.13.0）
+
+行为变更（用户 m00316「执行方案二」）：`needed.gap` 从 2026-12-12 硬编码 `0` 快照改为从可观测事实实时派生，能力地图第三问从「盘点快照」升级为「实时缺口」。判定层仍纯只读（不写盘、不 spawn、不读凭证）。
+- 新增 `analyzeCapabilityGap({diagnoses, plugins})` 纯函数：三判据——多主人（同能力 ≥2 个 installed 且 sole 的 owner → conflict，declared）、能力缺位（handoff.plugin 目标不在位 → missing，declared）、孤儿插件（在位 workflowPlugin 无 capability 声明且非 handoff 目标 → unmodeled，inferred，按 role 回退）。在位全集含 `others`（dsh-squeeze/dsh-claude-style 等交接目标只数 workflowPlugins 会误报缺位）；无数据时 `dataAvailable=false`，不冒充 0 缺口。
+- `buildCapabilityMap` 接受 `diagnoses` 注入：有则 `gap/gapBasis/gaps/conclusion` 实时派生；无则如实标「未探测（回退快照口径）」。扁平整项 `needed.gaps[]` 供面板逐项渲染。`index.js:capabilityInfo()` 注入 `diagnosePluginAlignment().diagnoses`，与「插件配合」卡同源，避免判断分叉。
+- 面板能力地图卡新增「能力缺口 · N 处」段：逐项显示 kind 徽标 + 详情，可点「定位到配合行」用 `getElementById('govx-coop-'+targetId)` + `scrollIntoView` 滚到配合卡对应行（**纯 DOM，不写入、不发 action、不 eval**）；配合行加 `id` 锚点。
+- 测试：新增 `test/capability-map.test.js` 12 条（9 条判据/接线 + 3 条安全评审回归）；`test/panel-contract.test.js` 新增 1 条缺口 UI 契约（定位纯 DOM、配合行锚点）。`npm test` **496/496/0**。实测本机 diagnoses 产出 3 处 unmodeled（两个 subagent + dsh-plugin-guard，均未声明 capability）、0 conflict/0 missing，无误报。
+- 安全评审：无上下文只读 subagent 报 2 洞 + 1 判据失效，先写 3 条失败测试（S1/S2/S3）钉住再修：①诊断源失败（diagnoses=[]）时不再把所有在位插件误报「未建模」——孤儿循环加 `diagnoses.length>0` 前提、`dataAvailable` 改以声明集为准；②抽单一口径 `hasLive` 统一 gaps/gap/gapBasis/conclusion，未探测时不再冒出「无需新装」肯定判断；③多主人判据支持显式 `capabilityKey` 归一（真实 blueprint 补 key 属声明源改进，另案）。targetId 注入/绕过/自签查为无洞。回流见 `agent/记忆回流.md` cap-gap-secreview 锚点。最终 `npm test` **496/496/0**。
+
 ## 面板按插件主线重排（2026-12-15，版本仍是 0.13.0）
 
 行为变更（用户 m00034「按照这个插件的主线方向再进行优化」；m00085 选「主线重排，低风险」）：插件主线定位是元层整合器（盘能力 → 定工作流 → 配插件 → 看落点），但此前主线第一问「三问盘点」被折叠在溯源匣 `<details>` 里、四区平铺无收敛路径。本轮只做展示层重排，判定/后端/gap 口径零改动。
