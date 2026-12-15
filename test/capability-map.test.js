@@ -148,6 +148,20 @@ test('S3：多主人判据认 capabilityKey / 归一 capability，同能力不�
   assert.deepEqual(g.conflicts[0].owners.sort(), ['plug-a', 'plug-b'])
 })
 
+test('端到端：真实 blueprint diagnoses 仍 0 conflict；注入第二同 key owner 检出 conflict', async () => {
+  const { diagnosePluginAlignment } = await import('../lib/services/stitch-sync.js')
+  const diagnoses = diagnosePluginAlignment().diagnoses || []
+  // 现状：每个 key 唯一，无误报
+  const g1 = analyzeCapabilityGap({ diagnoses, plugins: {} })
+  assert.equal(g1.conflicts.length, 0, '真实数据每 key 唯一，不应误报多主人')
+  assert.ok(diagnoses.every((d) => typeof d.capabilityKey === 'string' && d.capabilityKey), '真实 diagnoses 须带 capabilityKey')
+  // 管道打通：复制一个同 key + sole 的 owner 注入 → 应检出 1 conflict
+  const dupe = { ...diagnoses[0], id: diagnoses[0].id + '-clone' }
+  const g2 = analyzeCapabilityGap({ diagnoses: [...diagnoses, dupe], plugins: {} })
+  assert.equal(g2.conflicts.length, 1, '同 capabilityKey 的两个 sole owner 应被检出为多主人')
+  assert.deepEqual(g2.conflicts[0].owners.sort(), [diagnoses[0].id, dupe.id].sort())
+})
+
 // ---- 无上下文安全评审 F1/F2/F3 的回归锚点：先红后绿 ----
 test('F1：未注入 diagnoses 时结论如实标未探测，不冒充实时缺口、明确以插件配合卡为准', () => {
   const map = buildCapabilityMap()

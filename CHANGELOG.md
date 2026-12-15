@@ -1,3 +1,12 @@
+## 缝合蓝图补 capabilityKey，激活多主人判据（方案二收尾，2026-12-15，版本仍是 0.13.0）
+
+数据补齐（用户 m00611「继续进行下一步」，承接上轮安全评审的附带观察）：方案二的 `analyzeCapabilityGap` 多主人判据支持 `capabilityKey` 归一，但真实 blueprint 的 10 条 `capability` 都是各不相同的自然句、无 key，结构上永远 0 conflict（静默放行）。本轮补齐声明源。
+- `lib/services/stitch-blueprint.js`：10 项 WORKFLOW_STITCH_BLUEPRINT 各补唯一稳定 `capabilityKey`（memory/taskboard/verification/layout/credentials/summarization/context-compaction/usage-display/planning/web-search）；`auditStitchStatus()` 结果透传该字段。
+- `lib/services/stitch-sync.js`：`diagnosePluginAlignment()` 的 diagnoses 项透传 `capabilityKey`，与 audit 同源。
+- 端到端实测：10/10 diagnoses 带 key、真实数据 0 conflict（无误报）、注入第二同 key owner → 1 conflict（管道打通）。
+- 测试：先写 3 条失败测试（唯一 key / 两层透传 / 端到端管道）转绿；`test/stitch-ecosystem.test.js` +2、`test/capability-map.test.js` +1。`npm test` **499/499/0**。
+- 安全评审适用性：本轮仅补声明数据 + 字段透传，无新判断/授权/路由分支；判据本体上一轮已做无上下文安全评审，不重复送审。plan 闸 + 三闸 + verify 全 PASS。
+
 ## 能力地图 gap 实时判定（方案二 / 宪法 §2，2026-12-15，版本仍是 0.13.0）
 
 行为变更（用户 m00316「执行方案二」）：`needed.gap` 从 2026-12-12 硬编码 `0` 快照改为从可观测事实实时派生，能力地图第三问从「盘点快照」升级为「实时缺口」。判定层仍纯只读（不写盘、不 spawn、不读凭证）。

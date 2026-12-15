@@ -82,6 +82,30 @@ test('WORKFLOW_STITCH_BLUEPRINT: 包含 5 大工作流核心组件且具备完�
   assert.equal(taskboard.patches[0].id, 'taskboard-session-sync-error')
 })
 
+test('WORKFLOW_STITCH_BLUEPRINT: 每项有唯一稳定 capabilityKey，供多主人判据归一', () => {
+  const keys = WORKFLOW_STITCH_BLUEPRINT.map((p) => p.capabilityKey)
+  assert.equal(keys.length, WORKFLOW_STITCH_BLUEPRINT.length)
+  for (const k of keys) {
+    assert.equal(typeof k, 'string', 'capabilityKey 必须是字符串: ' + k)
+    assert.ok(k.trim().length > 0, 'capabilityKey 不能为空')
+  }
+  assert.equal(new Set(keys).size, keys.length, 'capabilityKey 必须唯一，否则同域插件会误报多主人')
+  const expected = ['memory', 'taskboard', 'verification', 'layout', 'credentials', 'summarization', 'context-compaction', 'usage-display', 'planning', 'web-search']
+  assert.deepEqual(keys.sort(), expected.slice().sort())
+})
+
+test('capabilityKey 两层透传：audit.items 与 diagnose.diagnoses 一致带出', () => {
+  const audit = auditStitchStatus()
+  const diag = diagnosePluginAlignment()
+  assert.equal(audit.items.length, diag.diagnoses.length)
+  for (let i = 0; i < audit.items.length; i++) {
+    const a = audit.items[i]
+    const d = diag.diagnoses[i]
+    assert.equal(typeof a.capabilityKey, 'string', 'audit 项须带 capabilityKey: ' + a.id)
+    assert.equal(d.capabilityKey, a.capabilityKey, 'diagnose 须与 audit 同源透传 capabilityKey: ' + a.id)
+  }
+})
+
 test('auditStitchStatus: 扫描当前环境生态插件与就绪状态', () => {
   const res = auditStitchStatus()
   assert.equal(res.ok, true)
