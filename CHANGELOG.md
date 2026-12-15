@@ -1,3 +1,13 @@
+## 面板信息架构重排 + 数据驱动基线对齐（2026-12-15，版本仍是 0.13.0）
+
+行为变更（用户 m01454/m01497/m01502「治理环的 UI 优化，不是打地鼠，整个 UI 展示逻辑都要改变」）：
+- **四区导览**（全局视图）：定盘星（定位 + 基线对齐 + 新环境入口）· 人与关口（审批姿态）· 各安其位（插件配合 + 冲突检测）· 全景护栏图（每区一行矩阵）。低权重诊断收进「溯源匣」`<details>`，数据不删。
+- **新增 `lib/baseline.js`**：`buildBaselineReport({workspaces, diagnoses})` 纯函数，把「声明基线 vs 实况」比对成 `drift[]`（kind：setup/method/gate/verdict/owner）。判据全部来自注入的文件事实，不硬编码插件名；每条 drift 带 `fix.action`（白名单：arch-apply/arch-dispatch/gate-approve/gate/stitch-diagnose）与锚点。**对齐按钮只定位到对应工作区或刷新配合，不代批、不代跑**（人审 approve 仍由人点）。
+- `index.js`：`archInfo` 新增 `alignment`（= buildBaselineReport）与 `approval`（只读 `configuredPolicy` + `POSTURE_INFO` + 宪法路径）。`stitchDiagnose` 与 `alignment` 同源（同一次 diagnosePluginAlignment），避免两处调用得出不同结论。
+- `lib/posture.js`：新增 `POSTURE_INFO` 只读常量（三 posture 的 label/behavior/rule），与判定同源，避免 UI 解释分叉。
+- 测试：新增 `test/baseline.test.js`（10 条：空事实、setup/method/gate/verdict/owner 各 kind、字段齐全、fix 白名单、id 去重、summary 一致、纯函数不改入参）；`test/posture.test.js` 加 2 条 `POSTURE_INFO`；`test/panel-contract.test.js` 更新为四区契约（含溯源匣与「能力地图/缓存不占主视图」）。`npm test` 483/483/0。
+- 安全评审：无上下文只读 subagent 查五类（授权绕过/身份降级/判断分叉/XSS/TDZ），结论「无」。
+
 ## 治理环：上下文缓存命中的只读体检（2026-12-14，版本仍是 0.13.0）
 
 行为变更（用户 m02234「把本会话最近命中率做成只读条目」）：此前命中率塌陷只能翻 `bili.log` 才发现（见 `docs/解释/上下文缓存命中率诊断-2026-12-14.md`），面板上没有事实入口。
