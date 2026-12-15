@@ -60,20 +60,22 @@ test('面板：派发整理任务固定在锁定卡，指纹卡不放按钮', ()
   assert.match(lockedSrc, /presetPicker,\s*\n\s*dispatchBtn/)
 })
 
-test('面板：全局视图以插件配合开头，状态字段和接口一致，成本在同一张卡', () => {
+test('面板：全局视图按主线排出能力地图→配合→落点，状态字段和接口一致，成本在同一张卡', () => {
   const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
   assert.equal(gview.includes('stitchCard'), false)
   assert.equal(gview.includes('costCard'), false)
   assert.match(gview, /coopCard/)
   assert.match(gview, /globalCard/)
+  // 主线排序：三问（盘能力/定工作流）→ 配插件 → 定盘星/人与关口 → 看落点
+  assert.ok(gview.indexOf('capabilityCard') < gview.indexOf('coopCard'))
+  assert.ok(gview.indexOf('coopCard') < gview.indexOf('northStar'))
   assert.ok(gview.indexOf('northStar') < gview.indexOf('postureCard'))
-  assert.ok(gview.indexOf('postureCard') < gview.indexOf('coopCard'))
-  assert.ok(gview.indexOf('coopCard') < gview.indexOf('guardMatrix'))
+  assert.ok(gview.indexOf('postureCard') < gview.indexOf('guardMatrix'))
   assert.ok(gview.indexOf('guardMatrix') < gview.indexOf('globalCard'))
-  // 低权重诊断（能力地图/插件清单/缓存等）收进溯源匣，数据不删
+  // 低权重诊断（识别规则/插件清单/缓存等）收进溯源匣，数据不删；能力地图已提为一级卡
   assert.match(gview, /traceBox/)
   assert.match(client, /const traceBox = h\('details'/)
-  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
+  assert.match(client, /rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
   const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
   assert.match(card, /插件配合/)
   assert.match(card, /summary\.ready/)
@@ -107,13 +109,13 @@ test('面板：全局视图以插件配合开头，状态字段和接口一致�
   }
 })
 
-test('面板：打开就看见四区导览，配合卡保留三段业务', () => {
+test('面板：打开就看见主线三段导览，配合卡保留三段业务', () => {
   const page = client.slice(client.lastIndexOf("return h('div', { className: 'govx-page' }"))
-  for (const line of ['定盘星 · 基线对齐', '人与关口 · 谁来拍板', '各安其位 · 全景护栏']) {
+  for (const line of ['主线 ① 盘能力 · 定工作流', '主线 ② 配插件 · 管配合', '主线 ③ 看落点 · 基线对齐']) {
     assert.match(page, new RegExp(line))
   }
   const lead = page.slice(page.indexOf("className: 'govx-lead'"), page.indexOf('isGlobal'))
-  for (const line of ['定盘星 · 基线对齐', '人与关口 · 谁来拍板', '各安其位 · 全景护栏']) {
+  for (const line of ['主线 ① 盘能力 · 定工作流', '主线 ② 配插件 · 管配合', '主线 ③ 看落点 · 基线对齐']) {
     assert.match(lead, new RegExp(line))
   }
   const card = client.slice(client.indexOf('const coopCard'), client.indexOf('const globalView'))
@@ -170,14 +172,18 @@ test('面板：能力地图是全局视图的只读附属卡，三问齐全、�
   assert.equal(card.includes('disabled:'), false)
   assert.match(card, /不写任何文件/)
   assert.match(card, /不按区开关插件/)
-  // 能力地图收进溯源匣（数据不删），不再占主视图一级位置
+  // 主线重排：能力地图提为全局视图第一张一级卡（三问是主线第一问），但卡片本身仍只读、不写入。
   const gview = client.slice(client.indexOf('const globalView'), client.indexOf('const workspaceView'))
+  assert.ok(gview.indexOf('capabilityCard') < gview.indexOf('coopCard'), '能力地图须排在插件配合之前（主线首卡）')
   assert.ok(gview.indexOf('traceBox') > 0)
   assert.match(client, /const traceBox = h\('details'/)
-  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
+  assert.match(client, /rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
+  // 卡片加 accent 强调，作为主线入口；段落内不出现写动作
+  assert.match(client, /const capabilityCard = h\('section', \{ className: 'govx-card', 'data-accent': true \}/)
+  assert.match(client, /主线第 ① 步 · 盘能力 \/ 定工作流/)
 })
 
-test('面板入口叫治理环，第一张卡仍是插件配合', () => {
+test('面板入口叫治理环，插件配合卡在位', () => {
   assert.equal((client.match(/label: \(\) => '治理环'/g) || []).length, 2)
   assert.match(client, /govx-h2' \}, '治理环'/)
   assert.match(client, /正在读取治理环/)
@@ -342,8 +348,8 @@ test('面板：缓存命中卡只读展示百分比与等级，并挂进渲染�
   assert.match(card, /healthy: '命中良好', degraded: '命中偏低', broken: '命中塌陷', unknown: '无数据'/)
   assert.match(card, /'平均 ' \+ cache\.avgHit \+ '%'/)
   assert.match(card, /cache\.collapsed/)
-  // 缓存卡收进溯源匣（数据不删、降视觉权重）
-  assert.match(client, /capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
+  // 缓存卡收进溯源匣（数据不删、降视觉权重）；能力地图已提为主线一级卡，不在匣内
+  assert.match(client, /rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard\)/)
   // 不得把 Token 数/账单字段塞进这张卡
   assert.equal(/cache\.[a-zA-Z]*[Tt]okens?\b/.test(card), false)
   assert.equal(/账单|余额|额度/.test(card), false)

@@ -2,7 +2,7 @@
 // 手写在 dsh 模块加载器格式里；整文件包在 try 里，出错也不会拖垮宿主 web。
 //
 // 这个插件的事情：缝合 DSH 里的各个插件，管它们怎么配合，管人怎么管理这套配合，
-// 并在聚合能力时省成本。全局视图第一张卡是「插件配合」。
+// 并在聚合能力时省成本。全局视图按主线排：三问（盘能力/定工作流）→ 插件配合 → 看落点。
 // 同一件事只让一个插件做，不把每个插件的注入都叠进每个会话。
 // 成本只写仓库里已有的省法，不写数字，不新造计费。
 //
@@ -1563,7 +1563,8 @@ try {
                 + (r.adjust && r.adjust !== '原样' ? ' · ' + r.adjust : '')
                 + (r.disabled ? ' · 已停用' : ''))))
             : h('p', { className: 'govx-hint' }, '本域暂无在位的流程插件（静态目录见下）。'))
-        const capabilityCard = h('section', { className: 'govx-card' },
+        const capabilityCard = h('section', { className: 'govx-card', 'data-accent': true },
+          h('p', { className: 'govx-kicker' }, '主线第 ① 步 · 盘能力 / 定工作流'),
           h('div', { className: 'govx-label' }, '能力地图：三问盘点'),
           h('p', { className: 'govx-hint' },
             '只读盘点，回答三个问题：DSH 已有哪些能力、插件能提供哪些能力、最终需要哪些能力。'
@@ -1715,17 +1716,20 @@ try {
 
         // ---- 溯源匣：把低权重诊断收拢，不删数据 ----
         const traceBox = h('details', { className: 'govx-details' },
-          h('summary', null, '溯源匣 · 能力地图静态目录 / 识别规则 / 全局注入 / 缓存 / 共享设施与插件清单'),
-          capabilityCard, rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard)
+          h('summary', null, '溯源匣 · 识别规则 / 全局注入 / 缓存 / 共享设施与插件清单'),
+          rulesCard, injectionsCard, cacheCard, sharedCard, pluginCard)
 
+        // 主线排序（2026-12-15）：盘能力/定工作流（三问）→ 配插件（配合）→ 定盘星（基线）→
+        // 人与关口（审批）→ 看落点（护栏矩阵）。三问是主线第一问，从溯源匣提到一级卡，仍只读。
         const globalView = h('div', { className: 'govx-gates' },
+          capabilityCard,   // 主线 ① 盘能力 / 定工作流：三问（只读）
+          coopCard,         // 主线 ③ 配插件：插件配合 + 冲突检测 + 省成本
           northStar,        // 定盘星：定位 + 基线对齐 + 新环境搭建
           postureCard,      // 人与关口：审批姿态（待审闸门具体项在工作区视图与人审横幅里）
-          coopCard,         // 各安其位：插件配合主线 + 冲突检测
-          guardMatrix,      // 全景护栏图：每区一行矩阵
+          guardMatrix,      // 看落点：全景护栏图，每区一行矩阵
           globalCard,       // 全局说明（可编辑，保留治理能力）
           lastCard,
-          traceBox,         // 溯源匣：低权重诊断收拢
+          traceBox,         // 溯源匣：低权重诊断收拢（能力地图已提为一级卡，不在此）
           h('p', { className: 'govx-hint' },
             '判定层 CLI: ' + (gateInfo.cli || '—')
             + '。跑闸仍只由 dsh-gate 做，不在宿主进程里再跑一遍。'))
@@ -1801,17 +1805,17 @@ try {
                 '版本 ' + (status.version || '?') + ' · 人审归宿主')),
             h('div', { className: 'govx-lead' },
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '定盘星 · 基线对齐'),
-                h('p', { className: 'govx-hint' }, '做事越久越会偏。把声明基线与实际护栏逐项比对，偏了就点「对齐」。')),
+                h('p', { className: 'govx-kicker' }, '主线 ① 盘能力 · 定工作流'),
+                h('p', { className: 'govx-hint' }, '三问盘点：DSH 已有、插件可提供、最终需要。只读不写盘。')),
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '人与关口 · 谁来拍板'),
-                h('p', { className: 'govx-hint' }, '写入配置、安装插件、批准闸门，都先准备再由人确认。打开面板不会写入。')),
+                h('p', { className: 'govx-kicker' }, '主线 ② 配插件 · 管配合'),
+                h('p', { className: 'govx-hint' }, '同一件事只让一个插件做。写入、安装、批准都先准备再由人确认。')),
               h('div', { className: 'govx-lead-item' },
-                h('p', { className: 'govx-kicker' }, '各安其位 · 全景护栏'),
-                h('p', { className: 'govx-hint' }, '同一件事只让一个插件做。孤儿、多主人、缺位都能被发现；每区护栏一屏可见。'))),
+                h('p', { className: 'govx-kicker' }, '主线 ③ 看落点 · 基线对齐'),
+                h('p', { className: 'govx-hint' }, '全景护栏一行一区：阶段 / 方法 / 闸门 / 待审 / 红灯。偏了就点「对齐」。'))),
             h('p', { className: 'govx-sub' },
               isGlobal
-                ? '四区导览：定盘星（基线对齐）· 人与关口（审批姿态）· 各安其位（插件配合）· 全景护栏图（各区矩阵）。低权重诊断收在溯源匣。'
+                ? '主线导览：盘能力与定工作流（三问）→ 配插件与管配合 → 看落点与基线对齐。定盘星、人与关口、全景护栏依次在下方；低权重诊断收在溯源匣。'
                 : '现在看的是这一区。未锁定可首次搭建，锁定后只派发整理任务。待审闸门在下面点「确认批准」。'),
             h('details', { className: 'govx-details' },
               h('summary', null, '共享设施为什么不在各区里改'),
